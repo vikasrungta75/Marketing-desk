@@ -25,4 +25,6 @@ export const config = {
     hunter: process.env.HUNTER_URL || 'https://api.hunter.io',
   },
 };
+// On a computer with no public address, opt-out links would not work, so live mode stays off.
+config.local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(config.publicUrl).hostname);
 if (prod && (process.env.APP_SECRET || '').length < 32) throw new Error('APP_SECRET must be at least 32 characters.');
