@@ -448,6 +448,7 @@ co.post('/mode', admin, async c => {
   const d = await read(c, z.object({ mode: z.enum(['practice', 'live']).optional(), stage: z.enum(['live', 'planned']).optional() })), k = c.get('company');
   if (d.mode === 'live') {
     if ((d.stage || k.stage) === 'planned') throw new Oops(`Mark ${k.name} as launched first.`);
+    if (config.local) throw new Oops('This copy runs on your computer, so opt-out links and replies from outside cannot reach it. Put the tool online before you send to real people.');
     if (!k.settings.postal_address || !k.settings.sender_name) throw new Oops('Set the sender name and postal address first.');
     if (!(await c.get('q')(q => q(`select 1 from integrations where kind in ('resend','smtp','whatsapp')`))).length) throw new Oops('Connect a way to send first: Resend, a mailbox or WhatsApp.');
   }

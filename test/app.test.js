@@ -267,3 +267,11 @@ test('deleting a contact keeps the address blocked', async () => {
   const [c] = (await co('rfleet', '/contacts?search=lead@new')).rows; await co('rfleet', `/contacts/${c.id}`, 'DELETE');
   assert.equal((await co('rfleet', '/contacts?search=lead@new')).total, 0); assert.ok((await co('rfleet', '/opt-outs')).some(o => o.address === 'lead@new.example'));
 });
+
+test('a copy on a desktop cannot go live, because opt-out links would not work', async () => {
+  const { config } = await import('../src/config.js');
+  assert.equal(config.local, false);
+  config.local = true;
+  try { const r = await api('/api/c/ravity/mode', 'POST', { mode: 'live' }); assert.equal(r.status, 400); assert.match(r.body.error, /online/); }
+  finally { config.local = false; }
+});

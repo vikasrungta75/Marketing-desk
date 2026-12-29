@@ -8,7 +8,7 @@ import { checkMailbox } from './providers/mailbox.js';
 
 await migrate();
 await seed();
-const server = serve({ fetch: app.fetch, port: config.port }, i => console.log(`Marketing desk is running on port ${i.port}`));
+const server = serve({ fetch: app.fetch, port: config.port, hostname: process.env.HOST || undefined }, i => console.log(`Marketing desk is running on port ${i.port}`));
 
 // One small loop does the sending. Replies are read first, so nobody who answered gets a follow-up.
 let busy = false, stopping = false, turn = 0;
@@ -25,7 +25,8 @@ async function tick() {
   } catch (e) { console.error('worker:', e.message); } finally { busy = false; turn++; }
 }
 const timer = setInterval(tick, 30000);
-for (const s of ['SIGTERM', 'SIGINT']) process.once(s, async () => {
+// 'disconnect' fires when the desktop window that started this app has gone.
+for (const s of ['SIGTERM', 'SIGINT', 'disconnect']) process.once(s, async () => {
   stopping = true; clearInterval(timer); server.close();
   for (let i = 0; busy && i < 50; i++) await new Promise(r => setTimeout(r, 500));
   await pool.end(); process.exit(0);

@@ -2,18 +2,26 @@
 
 One marketing tool for Ravity, RFleet and RLogistics. You pick the company once, top left, and every page follows it.
 
-## Start it on your computer
+## Run it on your desktop
 
-You need Docker Desktop.
+You need an internet connection for the first start, and about 1 GB of free space. You do not need Docker, Node.js or a database.
 
-1. Copy `.env.example` to `.env`.
-2. Fill in `APP_SECRET` (run `openssl rand -hex 32`), `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12 characters or more).
-3. Run `docker compose up --build`.
-4. Open http://localhost:8080 and sign in.
+1. Extract the whole zip into a folder you will keep.
+2. **Windows:** double-click `start-windows.bat`. If Windows shows a warning, choose More info, then Run anyway.
+   **Mac:** open Terminal, type `bash ` with a space after it, drag `start-mac-linux.command` into the window and press Enter.
+   **Linux:** run `bash start-mac-linux.command`.
+3. The first time, enter your email and choose a password of 12 characters or more. The tool then opens in your browser.
+4. Keep the window open while you work. Press Ctrl+C in it to close the tool.
+
+Your data is in the `MarketingDesk` folder in your home folder, not in the app folder. To back it up, close the tool and copy that whole folder. A new version of the tool uses the same data.
+
+On a desktop the tool stays in practice mode. Opt-out links and WhatsApp replies cannot reach your computer, so put it online before you send to real people.
 
 Every company starts in **practice mode**: campaigns run on screen and nothing reaches a real person.
 
-To look around with invented people, run `docker compose exec app node scripts/demo.js` on an empty database. Never run it on the real one.
+### With Docker instead
+
+Copy `.env.example` to `.env`, fill in `APP_SECRET` (run `openssl rand -hex 32`), `ADMIN_EMAIL` and `ADMIN_PASSWORD`, and run `docker compose up --build`. To look around with invented people, run `docker compose exec app node scripts/demo.js` on an empty database. Never run it on the real one.
 
 Never commit keys, passwords or contact lists here. The tool keeps them in its database.
 
