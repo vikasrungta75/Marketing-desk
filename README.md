@@ -15,13 +15,15 @@ Every company starts in **practice mode**: campaigns run on screen and nothing r
 
 To look around with invented people, run `docker compose exec app node scripts/demo.js` on an empty database. Never run it on the real one.
 
+Never commit keys, passwords or contact lists here. The tool keeps them in its database.
+
 ## Put it online
 
 `render.yaml` sets up one web service and one Postgres database on Render.
 
-1. Put this folder in a private GitHub repository.
-2. In Render, choose New, then Blueprint, and pick the repository.
-3. Enter `PUBLIC_URL` (the final https address), `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+1. In Render, choose New, then Blueprint, and pick this repository.
+2. Enter `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12 characters or more).
+3. If you add your own domain later, set `PUBLIC_URL` to it. Until then the tool uses its Render address.
 4. Keep the service at one instance. Sending runs inside it.
 5. Save a copy of `APP_SECRET`. It locks the stored keys.
 

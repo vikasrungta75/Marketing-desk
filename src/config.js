@@ -10,7 +10,7 @@ export const config = {
   port: Number(process.env.PORT || 8080),
   databaseUrl: need('DATABASE_URL', 'postgres://localhost/marketing'),
   databaseSsl: process.env.DATABASE_SSL === 'true',
-  publicUrl: need('PUBLIC_URL', 'http://localhost:8080').replace(/\/$/, ''),
+  publicUrl: (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || need('PUBLIC_URL', 'http://localhost:8080')).replace(/\/$/, ''),
   key: crypto.createHash('sha256').update(need('APP_SECRET', 'dev-only-secret')).digest(),
   adminEmail: process.env.ADMIN_EMAIL?.toLowerCase(),
   adminPassword: process.env.ADMIN_PASSWORD,
