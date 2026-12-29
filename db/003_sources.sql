@@ -1,7 +1,7 @@
 -- More places to find people: EasyLeadz for numbers, and referrals.
 alter table integrations drop constraint integrations_kind_check;
 alter table integrations add constraint integrations_kind_check
-  check (kind in ('resend','smtp','whatsapp','hubspot','buffer','claude','apollo','hunter','easyleadz'));
+  check (kind in ('resend','smtp','whatsapp','hubspot','buffer','claude','apollo','hunter','easyleadz','microsoft'));
 alter table lookups drop constraint lookups_provider_check;
 alter table lookups add constraint lookups_provider_check check (provider in ('apollo','hunter','easyleadz'));
 -- referrer is the name we may mention. It stays empty when the person did not agree to be named.
