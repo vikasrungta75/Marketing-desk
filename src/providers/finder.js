@@ -2,7 +2,7 @@
 import { call, ProviderError } from './index.js';
 import { config } from '../config.js';
 
-export const LIMITS = { apollo: 200, hunter: 40 }; // credits a month, when nobody has set a limit
+export const LIMITS = { apollo: 200, hunter: 40, easyleadz: 100 }; // credits a month, when nobody has set a limit
 const apollo = (c, path, method, query) => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(query || {})) if (Array.isArray(v)) v.forEach(x => p.append(`${k}[]`, x)); else if (v !== undefined && v !== '') p.set(k, v);
@@ -58,7 +58,16 @@ export async function guessEmail(c, { first_name, last_name, domain, organisatio
     .catch(e => { if (e.status === 404) return {}; throw e; });
   return r.data?.email ? { email: r.data.email, confirmed: r.data.verification?.status === 'valid' } : null;
 }
+const easyleadz = (c, linkedin) => call('EasyLeadz', c.endpoint.replaceAll('{linkedin}', encodeURIComponent(linkedin.replace(/^http:/, 'https:'))), { method: 'GET', headers: { 'user-token': c.api_key, accept: 'application/json' } });
+/** 1 credit, only when a number is found. Their help page names phone1 and phone2 but not where they sit, so look one level down too. */
+export async function easyPhone(c, linkedin) {
+  const r = await easyleadz(c, linkedin), d = [r, r.data, r.contact, r.result].find(x => x && typeof x === 'object' && 'phone1' in x);
+  const bad = !d?.phone1 && JSON.stringify(r).match(/[^"]*(api.?key|credit|invalid json)[^"]*/i);
+  if (bad) throw new ProviderError(`EasyLeadz: ${bad[0].slice(0, 200)}`, { notSent: true });
+  return d?.phone1 ? String(d.phone1) : null;
+}
 export const finderChecks = {
+  easyleadz: c => easyPhone(c, 'https://www.linkedin.com/in/no-such-person-marketing-desk-check'), // finds nobody, so it costs nothing
   apollo: async c => {
     const r = await apollo(c, 'auth/health', 'GET');
     if (!r.is_logged_in) throw new Error('Apollo does not recognise this key. Check for a stray space at the end.');

@@ -6,12 +6,12 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export function fill(text, contact, company) {
   const v = {
     first_name: contact.first_name, last_name: contact.last_name, organisation: contact.organisation,
-    job_title: contact.job_title, industry: contact.industry, city: contact.city, fleet_size: contact.fleet_size,
+    job_title: contact.job_title, industry: contact.industry, city: contact.city, fleet_size: contact.fleet_size, referrer: contact.referrer,
     company: company.name, sender: company.settings.sender_name, demo_link: company.profile.demo_url, website: company.profile.website,
   };
   return text.replace(/\{\{\s*(\w+)\s*(?:\|([^}]*))?\}\}/g, (_, k, d) => String(v[k] || (d ?? '')).trim());
 }
-export const FIELDS = ['first_name','last_name','organisation','job_title','industry','city','fleet_size','company','sender','demo_link','website'];
+export const FIELDS = ['first_name','last_name','organisation','job_title','industry','city','fleet_size','referrer','company','sender','demo_link','website'];
 export const badFields = t => [...t.matchAll(/\{\{\s*([^}|]*?)\s*(?:\|[^}]*)?\}\}/g)].map(m => m[1]).filter(k => !FIELDS.includes(k));
 
 export function addUtm(text, company, campaign) {

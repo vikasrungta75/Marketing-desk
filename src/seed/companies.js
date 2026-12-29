@@ -50,6 +50,7 @@ export const COMPANIES = [
     { key: 'aftersales', name: 'After-sales and customer experience', description: 'People who own service, parts and ownership experience.', rules: { relationship: ['prospect'], title_has: ['after sales', 'aftersales', 'after-sales', 'service', 'customer experience'] } },
     { key: 'engineering', name: 'Engineering and connected car', description: 'R&D, software-defined vehicle and telematics leaders.', rules: { relationship: ['prospect'], title_has: ['engineering', 'r&d', 'connected', 'sdv', 'telematics', 'software'] } },
     { key: 'quiet', name: 'Gone quiet for 90 days', description: 'Prospects with no activity in the last three months.', rules: { relationship: ['prospect'], stage: ['contacted', 'engaged'], quiet_days: 90 } },
+    { key: 'found-referral', name: 'Referred by a customer', description: 'People your customers told you about.', rules: { relationship: ['prospect'], tags: ['found-referral'] } },
   ],
   playbooks: [
     { key: 'customer-expand', name: 'Show customers what else we do', goal: 'Second use case with an existing customer', audience: 'customers', why: 'Start here. People who already trust you reply most.',
@@ -148,6 +149,36 @@ Worth a technical session with your team? {{demo_link}}
 
 {{sender}}`),
       ] },
+    { key: 'ask-referral', name: 'Ask customers who else we should meet', goal: 'Two names from each happy customer', audience: 'customers', why: 'A name from a customer opens more doors than any list. Run it once, after good news.',
+      steps: [
+        e(0, 'Who else should we talk to?', `Hi {{first_name|there}},
+
+I hope Ravity is useful to your team. If anything is not working well, reply and tell me first.
+
+If it is, may I ask a favour? Is there a colleague at another plant, brand or supplier who has the same problems you had? One or two names are plenty.
+
+Please tell me if I may say you suggested it.
+
+{{sender}}`),
+        call(6, `Open: "I wrote to ask whether you know someone with the same problems."
+Ask: Is everything working for you? Who do you compare notes with? May I mention your name?
+Agree: one name, and whether we may use theirs. Then press Add a referral on their contact page.`),
+      ] },
+    { key: 'referred', name: 'Write to people a customer named', goal: 'A first conversation', audience: 'found-referral', why: 'For the names your customers give you.',
+      steps: [
+        e(0, 'An introduction', `Hi {{first_name|there}},
+
+{{referrer|Someone who knows your work}} suggested I write to you.
+
+I work at Ravity. We turn connected vehicle data into earlier warnings and better service for vehicle makers.
+
+Would a 30-minute conversation be useful, to see if any of it fits {{organisation|your team}}?
+
+{{sender}}`),
+        call(4, `Open: "{{referrer|Someone who knows your work}} suggested we speak."
+Ask: What is the problem that costs you the most time? How do you handle it today?
+Agree: a short demo with a date.`),
+      ] },
     { key: 'welcome', name: 'Answer every demo request', goal: 'Book the demo while interest is high', trigger: 'form', why: 'Runs by itself for people who fill in your form.',
       steps: [
         e(0, 'Your Ravity demo', `Hi {{first_name|there}},
@@ -210,6 +241,7 @@ Is this worth another look now, or should I check back later in the year?
     { key: 'heavy', name: 'Construction, mining and leasing', description: 'Expensive vehicles, hard use, idle time.', rules: { relationship: ['prospect'], industry: ['Construction', 'Mining', 'Leasing'] } },
     { key: 'small', name: 'Small fleets, under 20 vehicles', description: 'Owner-run fleets. Quick sale by phone and WhatsApp.', rules: { relationship: ['prospect'], fleet_max: 19 } },
     { key: 'quiet', name: 'Gone quiet for 60 days', description: 'Prospects with no activity in two months.', rules: { relationship: ['prospect'], stage: ['contacted', 'engaged'], quiet_days: 60 } },
+    { key: 'found-referral', name: 'Referred by a customer', description: 'People your customers told you about.', rules: { relationship: ['prospect'], tags: ['found-referral'] } },
   ],
   playbooks: [
     { key: 'customer-grow', name: 'Get customers using cameras and Fleet Sage', goal: 'Add a product to an existing fleet', audience: 'customers', why: 'Start here. Your customers already know you.',
@@ -314,6 +346,36 @@ RFleet shows you where every vehicle is, which ones need service and which drive
 Reply with a good time to call and we will show you.
 
 {{sender}}`),
+      ] },
+    { key: 'ask-referral', name: 'Ask customers who else we should meet', goal: 'Two names from each happy customer', audience: 'customers', why: 'A name from a customer opens more doors than any list. Run it once, after good news.',
+      steps: [
+        e(0, 'Who else should we talk to?', `Hi {{first_name|there}},
+
+I hope RFleet is useful to your team. If anything is not working well, reply and tell me first.
+
+If it is, may I ask a favour? Is there another fleet owner or transport manager who has the same problems you had? One or two names are plenty.
+
+Please tell me if I may say you suggested it.
+
+{{sender}}`),
+        call(6, `Open: "I wrote to ask whether you know someone with the same problems."
+Ask: Is everything working for you? Who do you compare notes with? May I mention your name?
+Agree: one name, and whether we may use theirs. Then press Add a referral on their contact page.`),
+      ] },
+    { key: 'referred', name: 'Write to people a customer named', goal: 'A first conversation', audience: 'found-referral', why: 'For the names your customers give you.',
+      steps: [
+        e(0, 'An introduction', `Hi {{first_name|there}},
+
+{{referrer|Someone who knows your work}} suggested I write to you.
+
+I work at RFleet. We help fleets see fuel waste, driver safety and maintenance on one screen.
+
+Would a 10-minute look on a call be useful, to see if any of it fits {{organisation|your team}}?
+
+{{sender}}`),
+        call(4, `Open: "{{referrer|Someone who knows your work}} suggested we speak."
+Ask: What is the problem that costs you the most time? How do you handle it today?
+Agree: a short demo with a date.`),
       ] },
     { key: 'welcome', name: 'Answer every demo request', goal: 'Book the demo while interest is high', trigger: 'form', why: 'Runs by itself for people who fill in your form.',
       steps: [
