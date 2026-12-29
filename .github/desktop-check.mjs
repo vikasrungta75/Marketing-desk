@@ -1,5 +1,6 @@
 // Starts the desktop version the way a person does, signs in, closes it and opens it again.
-import { spawn, execSync, execFileSync } from 'node:child_process';
+import { spawn, execSync, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -30,7 +31,7 @@ async function pages(base) {
   const home = await (await fetch(base)).text();
   if (!home.includes('/app.js')) throw new Error(`The first page is wrong: ${home.slice(0, 200)}`);
   const chrome = { win32: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', linux: 'google-chrome' }[process.platform];
-  const dom = execFileSync(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--user-data-dir=${path.join(os.tmpdir(), 'desk-chrome')}`, '--virtual-time-budget=8000', '--dump-dom', base], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] });
+  const { stdout: dom } = await promisify(execFile)(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--user-data-dir=${path.join(os.tmpdir(), 'desk-chrome')}`, '--virtual-time-budget=8000', '--dump-dom', base], { encoding: 'utf8', timeout: 60000, maxBuffer: 1e7 });
   if (!/type="password"/.test(dom)) throw new Error(`The sign-in page did not appear:\n${dom.slice(0, 1500)}`);
   console.log(`${files.length} files load and the sign-in page appears.`);
 }
