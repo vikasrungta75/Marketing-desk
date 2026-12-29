@@ -56,6 +56,10 @@ if (!s.ready) {
 const url = db => `postgres://desk:${s.dbPassword}@127.0.0.1:${s.dbPort}/${db}`;
 const reach = async () => { const c = new pg.Client({ connectionString: url('postgres'), connectionTimeoutMillis: 3000 }); try { await c.connect(); return true; } catch { return false; } finally { await c.end().catch(() => {}); } };
 const out = fs.createWriteStream(log, { flags: 'w' });
+// On Windows the database refuses to run for an administrator. pg_ctl gives up those rights first.
+const win = process.platform === 'win32', dbLog = win ? path.join(home, 'database-log.txt') : log;
+const pgCtl = (...args) => new Promise((ok, bad) => spawn(path.join(root, 'node_modules', '@embedded-postgres', 'windows-x64', 'native', 'bin', 'pg_ctl.exe'), [...args, '-D', databaseDir, '-w'], { stdio: 'ignore', windowsHide: true })
+  .on('error', bad).on('exit', c => c ? bad(new Error(`pg_ctl ended with ${c}.`)) : ok()));
 let db;
 // If the window was closed abruptly, the database can still be running from last time. Then it is used as it is.
 if (!(s.dbPort && await reach())) {
@@ -68,7 +72,7 @@ if (!(s.dbPort && await reach())) {
   });
   if (!fs.existsSync(path.join(databaseDir, 'PG_VERSION'))) { say('Setting up the database. This happens once.'); await db.initialise(); }
   say('Starting the database.');
-  try { await db.start(); } catch (e) { throw new Error(`The database did not start. The details are in ${log}. ${e?.message || ''}`); }
+  try { await (win ? pgCtl('start', '-l', dbLog, '-o', `-p ${s.dbPort} -c listen_addresses=127.0.0.1`) : db.start()); } catch (e) { throw new Error(`The database did not start. The details are in ${dbLog}. ${e?.message || ''}`); }
 }
 const admin = new pg.Client({ connectionString: url('postgres') });
 await admin.connect();
@@ -88,7 +92,8 @@ for (const o of [app.stdout, app.stderr]) o.on('data', d => { out.write(d); tail
 async function close(code = 0) {
   if (closing) return; closing = true;
   if (app.exitCode === null && app.signalCode === null) { const done = new Promise(r => app.once('exit', r)); app.kill('SIGTERM'); await Promise.race([done, sleep(8000)]); }
-  if (db) await db.stop().catch(() => {});
+  if (win) await pgCtl('stop', '-m', 'fast').catch(() => {});
+  else if (db) await db.stop().catch(() => {});
   else try { process.kill(Number(fs.readFileSync(path.join(databaseDir, 'postmaster.pid'), 'utf8').split('\n')[0]), 'SIGINT'); } catch { /* already stopped */ }
   process.reallyExit(code); // everything is closed by now
 }

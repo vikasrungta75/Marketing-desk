@@ -10,7 +10,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function start() {
   const p = win ? spawn('cmd.exe', ['/d', '/c', 'start-windows.bat'], { env }) : spawn('bash', ['start-mac-linux.command'], { env, detached: true });
   let out = '', ended; p.on('exit', c => { ended = `ended with ${c}`; });
-  const wait = async (re, s) => { for (let i = 0; i < s * 5; i++) { const m = out.match(re); if (m) return m; if (ended) break; await sleep(200); } throw new Error(`Never saw ${re}. ${ended || ''}\n${out}\n${fs.existsSync(path.join(home, 'log.txt')) ? fs.readFileSync(path.join(home, 'log.txt'), 'utf8') : ''}`); };
+  const wait = async (re, s) => { for (let i = 0; i < s * 5; i++) { const m = out.match(re); if (m) return m; if (ended) break; await sleep(200); } throw new Error(`Never saw ${re}. ${ended || ''}\n${out}\n${['log.txt', 'database-log.txt'].map(f => path.join(home, f)).filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8')).join('\n')}`); };
   for (const o of [p.stdout, p.stderr]) o.on('data', d => { out += d; process.stdout.write(d); });
   const stop = async () => { if (win) execSync(`taskkill /pid ${p.pid} /t /f`); else process.kill(-p.pid, 'SIGINT'); await sleep(4000); };
   return { p, wait, stop };
