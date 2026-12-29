@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: marketing
+      POSTGRES_DB: marketing
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-marketing-local}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marketing"]
+      interval: 5s
+      retries: 10
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["8080:8080"]
+    environment:
+      DATABASE_URL: postgres://marketing:${DB_PASSWORD:-marketing-local}@db:5432/marketing
+      DATABASE_SSL: "false"
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      APP_SECRET: ${APP_SECRET:?Set APP_SECRET in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+volumes: { db: {} }

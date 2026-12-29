@@ -1,0 +1,79 @@
+# Marketing desk
+
+One marketing tool for Ravity, RFleet and RLogistics. You pick the company once, top left, and every page follows it.
+
+## Start it on your computer
+
+You need Docker Desktop.
+
+1. Copy `.env.example` to `.env`.
+2. Fill in `APP_SECRET` (run `openssl rand -hex 32`), `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12 characters or more).
+3. Run `docker compose up --build`.
+4. Open http://localhost:8080 and sign in.
+
+Every company starts in **practice mode**: campaigns run on screen and nothing reaches a real person.
+
+To look around with invented people, run `docker compose exec app node scripts/demo.js` on an empty database. Never run it on the real one.
+
+## Put it online
+
+`render.yaml` sets up one web service and one Postgres database on Render.
+
+1. Put this folder in a private GitHub repository.
+2. In Render, choose New, then Blueprint, and pick the repository.
+3. Enter `PUBLIC_URL` (the final https address), `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+4. Keep the service at one instance. Sending runs inside it.
+5. Save a copy of `APP_SECRET`. It locks the stored keys.
+
+## Go live, one company at a time
+
+1. Settings, People: add your team. Everyone can work in all three companies.
+2. Settings, Connections: paste the keys. Each company has its own. Press Test after each one.
+3. Settings: check the sender name, postal address and booking link.
+4. Contacts: import a CSV, or sync one HubSpot list. If the companies share a HubSpot account, make one list per company and enter its list ID here.
+5. Turn on live mode. The tool lists anything still missing.
+6. Start with one campaign and a small audience, and read the first ten messages.
+
+Webhooks to paste into the other services:
+
+| Service | Address |
+| --- | --- |
+| Resend (delivered, bounced, complained, clicked) | `PUBLIC_URL/hooks/ravity/resend`, and the same with `rfleet` |
+| WhatsApp (status and replies) | `PUBLIC_URL/hooks/rfleet/whatsapp`, and the same with `ravity` |
+
+The lead form for each company is at `PUBLIC_URL/f/ravity` and `PUBLIC_URL/f/rfleet`.
+
+## How the companies stay separate
+
+- Every company table carries `company_id`, and Postgres row-level security filters it, even if a query forgets to.
+- Links between rows include `company_id`, so a campaign in one company cannot point at a contact in another.
+- Each company's keys are encrypted separately.
+- At start the app checks all of this, and refuses to run if any table is open.
+
+## How sending works
+
+- Customers and people who opted in get email through Resend.
+- Prospects who have not asked to hear from you get plain emails from a normal mailbox, up to a daily limit. Resend does not allow cold email.
+- WhatsApp goes only to people with recorded permission.
+- LinkedIn messages and calls become tasks for a person.
+- A reply stops all sequences for that contact. An unsubscribe blocks the address for that company, even if it is imported again.
+
+## For developers
+
+Node 22, Hono, Postgres 16, Preact without a build step.
+
+```
+npm install
+npm run dev       # needs DATABASE_URL
+npm test          # needs TEST_DATABASE_URL, an empty scratch database
+```
+
+| Folder | What is in it |
+| --- | --- |
+| `db/` | Database schema and separation rules |
+| `src/engine.js` | Audiences, sequences, limits and sending |
+| `src/providers/` | Resend, WhatsApp, HubSpot, Buffer, mailbox and Claude |
+| `src/seed/companies.js` | The defaults for each company: audiences, messages, campaigns, posts |
+| `public/` | The screens |
+
+The tests use stand-ins for every outside service. No live account has been connected yet.

@@ -1,0 +1,16 @@
+import { esc } from './render.js';
+const shell = (k, title, inner) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+<style>*{box-sizing:border-box}body{margin:0;font:16px/1.5 "Instrument Sans",system-ui,sans-serif;color:#1b1f2a;background:#fff}main{max-width:520px;margin:0 auto;padding:28px 20px}h1{font-size:28px;line-height:1.15;margin:0 0 8px}p{margin:0 0 20px;color:#4b5160}
+label{display:block;margin:0 0 14px;font-weight:600;font-size:15px}input:not([type=checkbox]),textarea{display:block;width:100%;margin-top:5px;padding:11px 12px;font:inherit;border:1px solid #a9aebb;border-radius:6px;background:#fff;color:inherit}
+.tick{display:flex;gap:10px;font-weight:400;align-items:start}.tick input{width:20px;height:20px;margin:2px 0 0;flex:none}button{width:100%;padding:13px;font:600 16px/1.2 inherit;font-family:inherit;color:#fff;background:${esc(k.brand.accent)};border:0;border-radius:6px;cursor:pointer}
+:focus-visible{outline:3px solid ${esc(k.brand.mark)};outline-offset:2px}.no{color:#a3180f;font-weight:600}.x{position:absolute;left:-9999px}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media(max-width:440px){.two{grid-template-columns:1fr}}</style><main>${inner}</main></html>`;
+const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+export const formPage = (k, v = {}, error = '') => shell(k, `Talk to ${k.name}`, `<h1>${k.stage === 'planned' ? `Hear when ${esc(k.name)} opens` : `See ${esc(k.name)} in action`}</h1>
+<p>${k.stage === 'planned' ? 'Leave your details and we will write to you first.' : 'Tell us a little about you. We reply within one working day.'}</p>${error ? `<p class="no" role="alert">${esc(error)}</p>` : ''}
+<form method="post" action="/f/${esc(k.slug)}"><div class="two">${[['first_name', 'Your name', 'text', 1, 'given-name'], ['organisation', 'Company', 'text', 1, 'organization'], ['email', 'Work email', 'email', 1, 'email'], ['phone', 'Phone', 'tel', 0, 'tel'], ...(k.slug === 'ravity' ? [['job_title', 'Your role', 'text', 0, 'organization-title']] : k.slug === 'rfleet' ? [['fleet_size', 'Number of vehicles', 'number', 0, 'off']] : [])]
+  .map(([n, l, t, r, a]) => `<label>${l}<input name="${n}" type="${t}" ${r ? 'required' : ''} autocomplete="${a}" value="${esc(v[n])}"></label>`).join('')}</div>
+<label>What would you like to solve?<textarea name="message" rows="3">${esc(v.message)}</textarea></label>
+<label class="tick"><input type="checkbox" name="email_ok" value="yes"> <span>Email me about ${esc(k.name)}. I can stop at any time.</span></label>
+<label class="tick"><input type="checkbox" name="whatsapp_ok" value="yes"> <span>You may message me on WhatsApp.</span></label>
+<div class="x" aria-hidden="true"><input name="website_url" tabindex="-1" autocomplete="off"></div>${UTM.map(u => v[u] ? `<input type="hidden" name="${u}" value="${esc(v[u])}">` : '').join('')}<button>${k.stage === 'planned' ? 'Add me to the list' : 'Request a demo'}</button></form>`);
+export const messagePage = (k, title, body, button) => shell(k, title, `<h1>${esc(title)}</h1><p>${esc(body)}</p>${button ? `<form method="post"><button>${esc(button)}</button></form>` : ''}`);
