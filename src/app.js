@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
@@ -588,7 +589,7 @@ app.post('/hooks/:slug/whatsapp', async c => {
 
 /* ---------- the app itself ---------- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
-const root = path.resolve(new URL('../public', import.meta.url).pathname);
+const root = fileURLToPath(new URL('../public', import.meta.url));
 app.get('*', async c => {
   const f = path.join(root, path.normalize(decodeURIComponent(c.req.path)));
   const file = f.startsWith(root + path.sep) && TYPES[path.extname(f)] ? f : path.join(root, 'index.html');

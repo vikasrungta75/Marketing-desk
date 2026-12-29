@@ -1,0 +1,19 @@
+name: Desktop start
+on:
+  pull_request:
+    paths: ['start-*', 'desktop/**', 'package*.json', 'db/**', 'src/**', 'public/**', '.github/**']
+permissions:
+  contents: read
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: 'my tools/marketing-desk' } # a space in the folder name, as many people have
+      - run: node .github/desktop-check.mjs
+        working-directory: my tools/marketing-desk

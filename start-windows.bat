@@ -5,8 +5,7 @@ title Marketing desk
 cd /d "%~dp0"
 if not exist package.json goto :unzip
 set V=v24.24.0
-set SUM=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272
-97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc
+set SUM=97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc
 set "N=%CD%\.runtime\node-%V%-win-x64"
 if exist "%N%\node.exe" goto :parts
 echo Downloading Node.js. This happens once.
