@@ -44,6 +44,31 @@ Never commit keys, passwords or contact lists here. The tool keeps them in its d
 5. Turn on live mode. The tool lists anything still missing.
 6. Start with one campaign and a small audience, and read the first ten messages.
 
+## The Microsoft 365 mailbox
+
+Each company connects one Microsoft 365 mailbox. After that:
+
+- **Every new lead arrives there as an email**, whichever source added it. Someone who fills in the form or writes on WhatsApp gets their own email at once. A long import becomes one email with a file. Existing customers you import are not sent as leads.
+- **Reply to a lead email in Outlook** and your answer goes to the lead.
+- **Replies come back** to Inbox in the tool and stop that person's campaigns. The tool reads the inbox every two minutes, so it needs no public address.
+- **Outreach goes out from this mailbox**, within the daily mailbox limit. Customers' email also uses it when Resend is not connected.
+- **Mark any email as a lead in Outlook** with the category `Ravity lead` (or `RFleet lead`, `RLogistics lead`), and its sender is added.
+
+Other mail is never opened or stored. Lead emails and reading also work in practice mode. Answers and campaigns do not leave the tool until you go live.
+
+Set it up once in Microsoft Entra. You need a Microsoft 365 administrator for step 3.
+
+1. Open [App registrations](https://entra.microsoft.com), press New registration, and choose accounts in this organisation only.
+2. Authentication, Add a platform. On a desktop choose Mobile and desktop applications and enter `http://localhost/oauth/microsoft`. Online choose Web and enter `PUBLIC_URL/oauth/microsoft`, then make a client secret.
+3. API permissions, Microsoft Graph, Delegated: `User.Read`, `offline_access`, `Mail.ReadWrite`, `Mail.Send`. For a shared mailbox such as sales@, add `Mail.ReadWrite.Shared` and `Mail.Send.Shared`. Press Grant admin consent.
+4. In the tool open Settings, Connections, Microsoft 365 mailbox. Enter the directory ID and application ID, save, and press Sign in with Microsoft.
+
+One app works for all three companies. Each company signs in separately.
+
+## Inbox
+
+Inbox lists everyone who filled in the form or wrote back, best leads first. Each has a score with its reasons. Press "I will handle it" so two people do not answer the same lead, answer from the tool in the same conversation, or ask for a reminder.
+
 ## Find new people
 
 Contacts, Find new people has a ready list of who each company should look for.
@@ -97,7 +122,8 @@ npm test          # needs TEST_DATABASE_URL, an empty scratch database
 | --- | --- |
 | `db/` | Database schema and separation rules |
 | `src/engine.js` | Audiences, sequences, limits and sending |
-| `src/providers/` | Resend, WhatsApp, HubSpot, Buffer, Apollo, Hunter, mailbox and Claude |
+| `src/providers/` | Resend, Microsoft 365, WhatsApp, HubSpot, Buffer, Apollo, Hunter, mailbox and Claude |
+| `src/leads.js`, `src/inbox.js` | Lead scores, lead emails, reading the Microsoft mailbox, and the shared inbox |
 | `src/find.js`, `src/seed/targets.js` | Finding new people, credit limits, and who to look for |
 | `src/seed/companies.js` | The defaults for each company: audiences, messages, campaigns, posts |
 | `public/` | The screens |

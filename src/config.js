@@ -22,6 +22,8 @@ export const config = {
     hubspot: process.env.HUBSPOT_URL || 'https://api.hubapi.com',
     buffer: process.env.BUFFER_URL || 'https://api.buffer.com',
     apollo: process.env.APOLLO_URL || 'https://api.apollo.io',
+    microsoftLogin: process.env.MICROSOFT_LOGIN_URL || 'https://login.microsoftonline.com',
+    graph: process.env.GRAPH_URL || 'https://graph.microsoft.com/v1.0',
     hunter: process.env.HUNTER_URL || 'https://api.hunter.io',
   },
 };
