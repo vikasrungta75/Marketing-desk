@@ -10,13 +10,14 @@ const me = await get('/api/me'); me.user.name = 'You'; me.user.email = 'you@exam
 (await get('/api/team')).forEach(u => { u.name = 'You'; u.email = 'you@example.com'; });
 for (const { slug } of me.companies) {
   const c = p => get(`/api/c/${slug}${p}`);
-  for (const p of ['/home', '/tasks', '/playbooks', '/templates', '/posts', '/settings', '/connections', '/find', ...[30, 90, 365].map(d => `/results?days=${d}`)]) await c(p);
+  for (const p of ['/home', '/tasks', '/inbox?show=waiting', '/inbox?show=mine', '/inbox?show=all', '/playbooks', '/templates', '/posts', '/settings', '/connections', '/find', ...[30, 90, 365].map(d => `/results?days=${d}`)]) await c(p);
   const ids = new Set(), list = async q => (await c(`/contacts${q}`)).rows.forEach(x => ids.add(x.id));
   await list(''); await list('?page=1');
   for (const a of (await c('/audiences')).rows) await list(`?audience=${a.id}`);
   for (const v of ['customer', 'prospect', 'partner']) await list(`?relationship=${v}`);
   for (const v of ['new', 'contacted', 'engaged', 'replied', 'meeting', 'won', 'lost']) await list(`?stage=${v}`);
   for (const id of ids) await c(`/contacts/${id}`);
+  for (const x of P[`/api/c/${slug}/inbox?show=all`]) await c(`/inbox/${x.id}`);
   for (const k of await c('/campaigns')) await c(`/campaigns/${k.id}`);
 }
 const safe = JSON.stringify(P).replaceAll(B, 'https://your-address.example').replace(/</g, '\\u003c');

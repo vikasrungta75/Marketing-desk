@@ -8,12 +8,15 @@ import { shared, inCompany } from './db.js';
 import { seal, open, hashPassword, checkPassword, newToken, sha, readContact } from './crypto.js';
 import { audienceWhere } from './audience.js';
 import { buildEmail, badFields, fill, FIELDS } from './render.js';
-import { KINDS, checks, resendSigned, whatsappSigned, sendResend, sendSmtp, hubspotPage } from './providers/index.js';
+import { KINDS, checks, resendSigned, whatsappSigned, sendResend, sendSmtp, hubspotPage, ProviderError } from './providers/index.js';
 import { write } from './providers/writer.js';
 import * as engine from './engine.js';
 import { playbooks } from './seed/index.js';
 import { formPage, messagePage } from './pages.js';
 import { findRoutes } from './find.js';
+import { inboxRoutes } from './inbox.js';
+import { score, SIGNALS, categoryOf } from './leads.js';
+import * as microsoft from './providers/microsoft.js';
 import { ASK_FIRST } from './world.js';
 
 class Oops extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
@@ -152,7 +155,7 @@ co.get('/home', async c => c.json(await c.get('q')(async q => {
     (select count(distinct contact_id) from messages where direction='in' and created_at>now()-interval '30 days')::int replies,
     (select count(*) from contacts where stage='meeting')::int meetings,
     (select count(*) from tasks where done_at is null and due_at<=now())::int todo`);
-  const have = (await q('select kind,status,last_error from integrations'));
+  const have = (await q('select kind,status,last_error from integrations')), usable = await engine.connected(q);
   const s = c.get('company').settings;
   return { numbers: n,
     tasks: await q(`select t.*, c.first_name,c.last_name,c.organisation from tasks t left join contacts c on c.id=t.contact_id where done_at is null and due_at<=now() order by (kind in ('reply','lead')) desc, due_at limit 5`),
@@ -162,7 +165,7 @@ co.get('/home', async c => c.json(await c.get('q')(async q => {
     setup: [
       { key: 'contacts', done: n.contacts > 0, label: 'Bring in your contacts', to: 'contacts' },
       { key: 'address', done: !!(s.postal_address && s.sender_name), label: 'Set the sender name and postal address', to: 'settings' },
-      { key: 'connect', done: have.some(h => ['resend', 'smtp', 'whatsapp'].includes(h.kind)), label: 'Connect a way to send', to: 'settings/connections' },
+      { key: 'connect', done: ['resend', 'smtp', 'microsoft', 'whatsapp'].some(x => usable.has(x)), label: 'Connect a way to send', to: 'settings/connections' },
       { key: 'campaign', done: (await q('select 1 from campaigns limit 1')).length > 0, label: 'Make your first campaign from a playbook', to: 'campaigns' },
       { key: 'live', done: c.get('company').mode === 'live', label: 'Leave practice mode', to: 'settings' },
     ] };
@@ -283,6 +286,7 @@ co.post('/hubspot/sync', async c => {
   return c.json({ added, updated, skipped, more: !!after });
 });
 
+inboxRoutes(co, { read, Oops, idOf, one, text, slowDown });
 findRoutes(co, { read, Oops, upsert, phone, idOf, one, text });
 
 /* ---------- audiences ---------- */
@@ -374,13 +378,14 @@ co.post('/campaigns/:id/test', async c => {
   const d = await read(c, z.object({ step: z.number().int().min(1) })), company = c.get('company'), u = c.get('user');
   const { s, conn, kind } = await c.get('q')(async q => {
     const s = one(await q(`select * from campaign_steps where campaign_id=$1 and position=$2 and channel='email'`, [idOf(c), d.step]), 'An email step');
-    for (const kind of ['resend', 'smtp']) { const conn = await engine.connection(q, company, kind); if (conn) return { s, conn, kind }; }
-    throw new Oops('Connect Resend or an outreach mailbox to send yourself a test.');
+    const have = await engine.connected(q), kind = ['resend', 'microsoft', 'smtp'].find(x => have.has(x));
+    if (kind) return { s, conn: await engine.connection(q, company, kind), kind };
+    throw new Oops('Connect Resend or a mailbox to send yourself a test.');
   });
   slowDown(`test:${u.id}`, 20, 36e5);
   const m = buildEmail({ company, contact: { id: '00000000-0000-0000-0000-000000000000', first_name: u.name.split(' ')[0], organisation: 'Test company' }, campaign: { name: 'test' }, subject: `[Test] ${s.subject}`, body: s.body });
   const mail = { ...m, key: newToken(), to: u.email, fromName: company.settings.sender_name || company.name, replyTo: company.settings.reply_to };
-  await (kind === 'resend' ? sendResend : sendSmtp)(conn, mail).catch(e => { throw new Oops(e.message); });
+  await (kind === 'microsoft' ? microsoft.sendMicrosoft(company, conn, mail) : (kind === 'resend' ? sendResend : sendSmtp)(conn, mail)).catch(e => { throw new Oops(e.message); });
   return c.json({ to: u.email });
 });
 
@@ -405,8 +410,9 @@ co.put('/posts/:id', async c => { const d = await read(c, Post); return c.json(a
 co.delete('/posts/:id', async c => c.json(await c.get('q')(q => q(`delete from posts where id=$1 and status<>'handed_over' returning id`, [idOf(c)]).then(r => one(r, 'An editable post (Buffer already has this one)')))));
 
 /* ---------- to do ---------- */
-co.get('/tasks', async c => c.json(await c.get('q')(q => q(`select t.*, c.first_name,c.last_name,c.organisation,c.job_title,c.phone,c.email,c.linkedin_url,c.stage, k.name campaign from tasks t left join contacts c on c.id=t.contact_id left join campaigns k on k.id=t.campaign_id
-  where done_at is null order by (kind in ('reply','lead')) desc, due_at limit 200`))));
+co.get('/tasks', async c => c.json(await c.get('q')(async q => (await q(`select t.*, c.first_name,c.last_name,c.organisation,c.job_title,c.phone,c.email,c.linkedin_url,c.stage,c.industry,c.fleet_size,c.source, ${SIGNALS}, k.name campaign from tasks t left join contacts c on c.id=t.contact_id left join campaigns k on k.id=t.campaign_id
+  where done_at is null order by (kind in ('reply','lead')) desc, due_at limit 200`)).map(t => t.contact_id ? { ...t, ...score(t, c.get('company').slug) } : t)
+  .sort((a, b) => ['reply', 'lead'].includes(b.kind) - ['reply', 'lead'].includes(a.kind) || (['reply', 'lead'].includes(a.kind) ? b.score - a.score : 0)))));
 co.post('/tasks', async c => { const d = await read(c, z.object({ title: text(200).min(1), contact_id: uuid.nullable().default(null), due_at: z.iso.datetime({ offset: true }).optional(), kind: z.enum(['call', 'linkedin', 'other']).default('other') })); return c.json(await c.get('q')(q => q('insert into tasks(title,contact_id,due_at,kind) values ($1,$2,coalesce($3,now()),$4) returning id', [d.title, d.contact_id, d.due_at || null, d.kind]).then(one))); });
 co.post('/tasks/:id/done', async c => {
   const d = await read(c, z.object({ outcome: z.enum(['done', 'no_answer', 'replied', 'meeting', 'lost']), note: text(5000).default('') }));
@@ -459,7 +465,8 @@ co.post('/mode', admin, async c => {
     if ((d.stage || k.stage) === 'planned') throw new Oops(`Mark ${k.name} as launched first.`);
     if (config.local) throw new Oops('This copy runs on your computer, so opt-out links and replies from outside cannot reach it. Put the tool online before you send to real people.');
     if (!k.settings.postal_address || !k.settings.sender_name) throw new Oops('Set the sender name and postal address first.');
-    if (!(await c.get('q')(q => q(`select 1 from integrations where kind in ('resend','smtp','whatsapp')`))).length) throw new Oops('Connect a way to send first: Resend, a mailbox or WhatsApp.');
+    const have = await c.get('q')(engine.connected);
+    if (!['resend', 'smtp', 'microsoft', 'whatsapp'].some(x => have.has(x))) throw new Oops('Connect a way to send first: Resend, a mailbox or WhatsApp.');
   }
   const s = set(d); if (s.any) await shared(`update companies set ${s.sql} where id=$1`, [k.id, ...s.vals]);
   return c.json({ ok: true });
@@ -467,7 +474,8 @@ co.post('/mode', admin, async c => {
 co.get('/connections', async c => c.json(await c.get('q')(async q => {
   const have = Object.fromEntries((await q('select * from integrations')).map(r => [r.kind, r])), k = c.get('company');
   return Object.entries(KINDS).map(([kind, d]) => ({ kind, ...d, connected: !!have[kind], status: have[kind]?.status, last_error: have[kind]?.last_error, config: have[kind]?.config || {},
-    saved: have[kind] ? Object.keys(open(have[kind].secrets, k.id)) : [], hook: ['resend', 'whatsapp'].includes(kind) ? `${config.publicUrl}/hooks/${k.slug}/${kind}` : null }));
+    saved: have[kind] ? Object.keys(open(have[kind].secrets, k.id)) : [], hook: ['resend', 'whatsapp'].includes(kind) ? `${config.publicUrl}/hooks/${k.slug}/${kind}` : null,
+    ...(kind === 'microsoft' && { redirect: microsoft.redirectToRegister(), desktop: config.local, category: categoryOf(k) }) }));
 })));
 const kindOf = c => { const k = c.req.param('kind'); if (!Object.hasOwn(KINDS, k)) throw new Oops('Unknown connection.', 404); return k; };
 co.put('/connections/:kind', admin, async c => {
@@ -475,12 +483,25 @@ co.put('/connections/:kind', admin, async c => {
   return c.json(await c.get('q')(async q => {
     const [old] = await q('select * from integrations where kind=$1', [kind]);
     const secrets = old ? open(old.secrets, id) : {}, conf = {};
-    for (const [k, label, type, optional] of KINDS[kind].fields) {
+    for (const [k, label, type, optional, choices] of KINDS[kind].fields) {
       if (type === 'secret') { if (d[k]) secrets[k] = d[k]; if (!secrets[k] && !optional) throw new Oops(`${label} is needed.`); }
+      else if (type === 'choice') conf[k] = Object.hasOwn(choices, d[k]) ? d[k] : Object.keys(choices)[0];
       else { conf[k] = d[k] || ''; if (!conf[k] && !optional) throw new Oops(`${label} is needed.`); }
     }
     if (conf.monthly_limit && !/^\d{1,6}$/.test(conf.monthly_limit)) throw new Oops('The monthly limit must be a whole number.');
     if (conf.from && !email.safeParse(conf.from).success) throw new Oops('From address must be an email address.');
+    if (kind === 'microsoft') {
+      if (![conf.tenant, conf.client_id].every(x => /^[\w.-]{3,100}$/.test(x))) throw new Oops('The directory and application IDs are letters, numbers and dashes. Copy them from the app\'s Overview page.');
+      conf.mailbox = conf.mailbox.toLowerCase();
+      if (conf.mailbox && !email.safeParse(conf.mailbox).success) throw new Oops('The shared mailbox must be an email address.');
+      if (conf.leads_to && !conf.leads_to.split(/[,;\s]+/).filter(Boolean).every(x => email.safeParse(x).success)) throw new Oops('Check the addresses for new leads.');
+      const same = old && ['tenant', 'client_id', 'mailbox'].every(x => (old.config[x] || '') === conf[x]);
+      if (same && old.config.account) { // still the same mailbox: stay signed in and keep the place in it
+        await q(`update integrations set secrets=$1, config=$2 where kind='microsoft'`, [seal(secrets, id), { ...conf, account: old.config.account }]);
+        return { ok: true };
+      }
+      delete secrets.refresh_token; microsoft.forget(id);
+    }
     if (conf.endpoint && !(/^https:\/\/([\w-]+\.)*easyleadz\.com\//i.test(conf.endpoint) && conf.endpoint.includes('{linkedin}') || conf.endpoint.startsWith(config.urls.easyleadz + '/'))) throw new Oops('The request address must start with https://, be on easyleadz.com and contain {linkedin}.');
     await q(`insert into integrations(kind,secrets,config) values ($1,$2,$3) on conflict (company_id,kind) do update set secrets=$2,config=$3,status='saved',last_error=null,cursor=case when integrations.config=$3 then integrations.cursor else '{}' end`, [kind, seal(secrets, id), conf]);
     return { ok: true };
@@ -489,15 +510,33 @@ co.put('/connections/:kind', admin, async c => {
 co.post('/connections/:kind/check', admin, async c => {
   const kind = kindOf(c), conn = await c.get('q')(q => engine.connection(q, c.get('company'), kind));
   if (!conn) throw new Oops('Save the details first.');
-  const err = await checks[kind](conn).then(() => null, e => e.message);
+  const err = await checks[kind](conn, c.get('company')).then(() => null, e => e.message);
   await c.get('q')(q => q('update integrations set status=$2,last_error=$3,checked_at=now() where kind=$1', [kind, err ? 'error' : 'ok', err]));
   return c.json({ ok: !err, error: err });
 });
-co.delete('/connections/:kind', admin, async c => { await c.get('q')(q => q('delete from integrations where kind=$1', [kindOf(c)])); return c.json({ ok: true }); });
+co.post('/connections/microsoft/sign-in', admin, async c => {
+  const k = c.get('company'), conn = await c.get('q')(q => engine.connection(q, k, 'microsoft'));
+  if (!conn) throw new Oops('Save the details first.');
+  return c.json({ url: microsoft.startSignIn(conn, { id: k.id, slug: k.slug }, c.get('user').id) });
+});
+co.delete('/connections/:kind', admin, async c => { if (c.req.param('kind') === 'microsoft') microsoft.forget(c.get('company').id); await c.get('q')(q => q('delete from integrations where kind=$1', [kindOf(c)])); return c.json({ ok: true }); });
 co.get('/opt-outs', async c => c.json(await c.get('q')(q => q('select * from suppressions order by created_at desc limit 500'))));
 co.all('*', () => { throw new Oops('Not found.', 404); });
 app.route('/api/c/:slug', co);
 app.all('/api/*', () => { throw new Oops('Not found.', 404); });
+
+/* ---------- back from the Microsoft sign-in page ---------- */
+app.get('/oauth/microsoft', async c => {
+  const t = getCookie(c, 'desk');
+  const [u] = t ? await shared(`select u.id from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at>now() and u.active and u.role='admin'`, [sha(t)]) : [];
+  const p = u && microsoft.takeSignIn(c.req.query('state') || '', u.id);
+  if (!p) throw new Oops('This sign-in is too old or was started somewhere else. Go back to Settings, Connections and try again.', 400);
+  const [k] = await shared('select * from companies where id=$1', [p.company.id]);
+  const no = m => c.html(messagePage(k, 'The mailbox is not connected yet', `${m} Then go back to Settings, Connections and try again.`), 400);
+  if (!c.req.query('code')) return no(microsoft.signInProblem(c.req.query('error'), c.req.query('error_description')));
+  try { await microsoft.finishSignIn(p, c.req.query('code')); } catch (e) { if (!(e instanceof ProviderError)) throw e; return no(e.message); }
+  return c.redirect(`/#/${k.slug}/settings/connections`);
+});
 
 /* ---------- public pages: form, unsubscribe, webhooks ---------- */
 const bySlug = async c => { const [k] = await shared('select * from companies where slug=$1', [c.req.param('slug')]); if (!k) throw new Oops('Not found.', 404); return k; };

@@ -112,8 +112,8 @@ test('going live needs the basics', async () => {
   assert.match((await api('/api/c/rfleet/mode', 'POST', { mode: 'live' })).body.error, /Connect a way/);
   assert.match((await api('/api/c/rlogistics/mode', 'POST', { mode: 'live' })).body.error, /launched/);
   await co('rfleet', '/connections/resend', 'PUT', { api_key: 're_secret_key', webhook_secret: `whsec_${Buffer.from('hook').toString('base64')}`, from: 'hello@rfleet.example' });
-  const list = await co('rfleet', '/connections'); assert.ok(!JSON.stringify(list).includes('re_secret_key')); assert.equal(list[0].connected, true);
-  assert.equal((await co('ravity', '/connections'))[0].connected, false);
+  const list = await co('rfleet', '/connections'); assert.ok(!JSON.stringify(list).includes('re_secret_key')); assert.equal(list.find(k => k.kind === 'resend').connected, true);
+  assert.ok((await co('ravity', '/connections')).every(k => !k.connected));
   assert.ok(!JSON.stringify(await inCompany(K.rfleet.id, q => q('select * from integrations'))).includes('re_secret_key'));
   await co('rfleet', '/mode', 'POST', { mode: 'live' });
 });

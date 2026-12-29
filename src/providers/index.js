@@ -22,6 +22,10 @@ const bearer = t => ({ authorization: `Bearer ${t}` });
 
 /* What each connection needs. The Settings page is drawn from this list. */
 export const KINDS = {
+  microsoft: { name: 'Microsoft 365 mailbox', job: 'Every new lead arrives here. Outreach goes out from it, and replies come back to the Inbox', url: 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade',
+    fields: [['tenant', 'Directory (tenant) ID', 'text'], ['client_id', 'Application (client) ID', 'text'], ['client_secret', 'Client secret, only when the tool runs online', 'secret', true],
+      ['mailbox', 'Shared mailbox address, if leads should not go to your own', 'text', true], ['leads_to', 'Send new leads to other addresses instead, with commas between them', 'text', true],
+      ['leads', 'New leads', 'choice', true, { on: 'Email every new lead', off: 'Do not email new leads' }]] },
   resend: { name: 'Resend', job: 'Email to customers and people who opted in', url: 'https://resend.com/api-keys',
     fields: [['api_key', 'API key', 'secret'], ['webhook_secret', 'Webhook signing secret', 'secret', true], ['from', 'From address', 'text']] },
   smtp: { name: 'Outreach mailbox', job: 'First emails to new prospects, from a real mailbox', url: 'https://support.google.com/a/answer/176600',
@@ -109,6 +113,7 @@ export const checks = {
     if (x?.status !== 'verified') throw new Error(`The key works, but ${d} is not verified in Resend yet.`);
   }),
   smtp: async c => { try { await transport(c).verify(); } catch (e) { throw new Error(`Mailbox: ${e.message}`); } },
+  microsoft: async (c, company) => (await import('./microsoft.js')).check(company),
   whatsapp: c => call('WhatsApp', `${config.urls.whatsapp}/${c.phone_number_id}?fields=display_phone_number,quality_rating`, { method: 'GET', headers: bearer(c.token) }),
   hubspot: c => call('HubSpot', `${config.urls.hubspot}/crm/v3/objects/contacts?limit=1`, { method: 'GET', headers: bearer(c.token) }),
   buffer: c => gql(c, 'query { account { organizations { id } } }'),

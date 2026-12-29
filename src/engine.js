@@ -4,6 +4,7 @@ import { audienceWhere } from './audience.js';
 import { askFirst, localWindow } from './world.js';
 import { buildEmail, fill } from './render.js';
 import { sendResend, sendSmtp, sendWhatsapp, hubspotUpsert, publishBuffer } from './providers/index.js';
+import { sendMicrosoft } from './providers/microsoft.js';
 
 export const connection = async (q, company, kind) => {
   const [r] = await q('select * from integrations where kind=$1', [kind]);
@@ -33,6 +34,11 @@ export function route(step, contact, blocked, settings = {}) {
   if (blocked.whatsapp) return { skip: 'asked not to be messaged on WhatsApp' };
   return { provider: 'whatsapp' };
 }
+/** The kinds that can really be used: Microsoft counts only after someone has signed in. */
+export const connected = async q => new Set((await q(`select kind from integrations where kind<>'microsoft' or config->>'account' is not null`)).map(r => r.kind));
+/** The Microsoft mailbox does the outreach when it is connected, and takes customer email too when there is no Resend. */
+export const door = (provider, have) => have.has('microsoft') && (provider === 'smtp' || (provider === 'resend' && !have.has('resend'))) ? 'microsoft' : provider;
+const MAILBOX = ['smtp', 'microsoft'];
 const blockedFor = async (q, c) => Object.fromEntries((await q(
   `select channel from suppressions where (channel='email' and address=$1) or (channel='whatsapp' and address=$2)`, [c.email, c.phone])).map(r => [r.channel, true]));
 
@@ -76,9 +82,9 @@ export async function readiness(q, company, campaign) {
     }
   }
   if (company.mode === 'live') {
-    const have = new Set((await q('select kind from integrations')).map(r => r.kind));
-    if (counts.resend && !have.has('resend')) stops.push('Connect Resend to email customers and opted-in contacts.');
-    if (counts.smtp && !have.has('smtp')) stops.push('Connect an outreach mailbox to email new prospects.');
+    const have = await connected(q);
+    if (counts.resend && !have.has(door('resend', have))) stops.push('Connect Resend or a Microsoft mailbox to email customers and opted-in contacts.');
+    if (counts.smtp && !have.has(door('smtp', have))) stops.push('Connect an outreach mailbox to email new prospects.');
     if (counts.whatsapp && !have.has('whatsapp')) stops.push('Connect WhatsApp Business.');
     if (!company.settings.postal_address) stops.push('Add a postal address in Settings. It goes in every email footer.');
   }
@@ -126,17 +132,19 @@ async function runOne(company, ignoreWindow) {
     const r = route(step, contact, await blockedFor(q, contact), company.settings);
     if (r.skip) { await log(q, contact.id, 'skipped', `${e.campaign_name}, step ${step.position}: ${r.skip}`); await advance(); return {}; }
 
+    r.provider = door(r.provider, await connected(q));
+    const mailbox = MAILBOX.includes(r.provider), doors = mailbox ? MAILBOX : [r.provider];
     const wait = async (why, minutes = 30) => { await q(`update enrollments set next_at=now()+make_interval(mins=>$2::int) where id=$1`, [e.id, minutes]); return { waiting: why }; };
     let conn;
     if (!practice) {
       conn = await connection(q, company, r.provider);
       if (!conn) return wait('not connected');
-      const [{ n }] = await q(`select count(*)::int n from messages where provider=$1 and direction='out' and status not in ('practice','failed')
-        and created_at >= date_trunc('day', now() at time zone $2) at time zone $2`, [r.provider, company.settings.window.timezone]);
-      if (n >= company.settings.caps[r.provider]) return wait('daily limit reached');
+      const [{ n }] = await q(`select count(*)::int n from messages where provider=any($1::text[]) and campaign_id is not null and direction='out' and status not in ('practice','failed')
+        and created_at >= date_trunc('day', now() at time zone $2) at time zone $2`, [doors, company.settings.window.timezone]);
+      if (n >= company.settings.caps[mailbox ? 'smtp' : r.provider]) return wait('daily limit reached');
       // Spread mailbox emails out the way a person would send them.
-      const gap = r.provider === 'smtp' ? company.settings.mailbox_gap_minutes : 0;
-      if (gap && (await q(`select 1 from messages where provider='smtp' and direction='out' and status<>'practice' and created_at > now()-make_interval(mins=>$1::int) limit 1`, [gap])).length) return wait('spacing out', gap);
+      const gap = mailbox ? company.settings.mailbox_gap_minutes : 0;
+      if (gap && (await q(`select 1 from messages where provider in ('smtp','microsoft') and campaign_id is not null and direction='out' and status<>'practice' and created_at > now()-make_interval(mins=>$1::int) limit 1`, [gap])).length) return wait('spacing out', gap);
     }
     const mail = step.channel === 'email'
       ? buildEmail({ company, contact, campaign: { name: e.campaign_name }, subject: step.subject, body: step.body })
@@ -156,6 +164,7 @@ async function runOne(company, ignoreWindow) {
     const mail = { ...s.mail, key: s.id, to: s.contact.email, fromName: c.sender_name || company.name, replyTo: c.reply_to };
     const pid = s.provider === 'resend' ? await sendResend(s.conn, mail)
       : s.provider === 'smtp' ? await sendSmtp(s.conn, mail)
+      : s.provider === 'microsoft' ? await sendMicrosoft(company, s.conn, mail)
       : await sendWhatsapp(s.conn, { to: s.contact.phone, template: s.step.wa_template, language: c.whatsapp_language, params: waParams(s.step.body, s.contact, company) });
     await inCompany(company.id, async q => {
       await q(`update messages set status='sent', provider_id=$2, sent_at=now() where id=$1`, [s.id, pid]);
@@ -195,12 +204,13 @@ export async function messageEvent(q, provider, providerId, kind, error) {
   return true;
 }
 /** A person wrote back: stop every campaign for them in this company and put the reply in To do. */
-export async function reply(q, contact, { channel, provider, providerId, subject = '', body }) {
+export async function reply(q, contact, { channel, provider, providerId, subject = '', body, link = '' }) {
   const [last] = await q(`select campaign_id from messages where contact_id=$1 and direction='out' and status<>'practice' order by created_at desc limit 1`, [contact.id]);
-  const fresh = await q(`insert into messages(contact_id,campaign_id,direction,channel,provider,provider_id,subject,body,status)
-    values ($1,$2,'in',$3,$4,$5,$6,$7,'received') on conflict do nothing returning id`, [contact.id, last?.campaign_id, channel, provider, providerId, subject.slice(0, 500), body.slice(0, 20000)]);
+  const fresh = await q(`insert into messages(contact_id,campaign_id,direction,channel,provider,provider_id,subject,body,status,link)
+    values ($1,$2,'in',$3,$4,$5,$6,$7,'received',$8) on conflict do nothing returning id`, [contact.id, last?.campaign_id, channel, provider, providerId, subject.slice(0, 500), body.slice(0, 20000), link]);
   if (!fresh.length) return false;
   await stopFor(q, contact.id, 'replied');
+  if (channel === 'whatsapp') await q(`update contacts set lead_due_at=now(), lead_why='whatsapp' where id=$1`, [contact.id]); // email replies are in the mailbox already
   await q(`update contacts set stage=case when stage in ('meeting','won') then stage else 'replied' end, last_activity_at=now() where id=$1`, [contact.id]);
   await q(`insert into tasks(contact_id,campaign_id,kind,title,body) values ($1,$2,'reply',$3,$4)`, [contact.id, last?.campaign_id,
     `Answer ${[contact.first_name, contact.last_name].join(' ').trim() || contact.organisation || contact.email}`, body.slice(0, 2000)]);
@@ -212,9 +222,9 @@ export const stopFor = (q, contactId, why) => q(`update enrollments set status='
 /** A form lead: save, make a task, start any form-triggered campaign, copy to HubSpot. */
 export async function newLead(company, d) {
   const out = await inCompany(company.id, async q => {
-    const [c] = await q(`insert into contacts(email,first_name,last_name,organisation,job_title,phone,fleet_size,source,utm,email_consent,whatsapp_consent,last_activity_at)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now())
-      on conflict (company_id,email) do update set last_activity_at=now(),
+    const [c] = await q(`insert into contacts(email,first_name,last_name,organisation,job_title,phone,fleet_size,source,utm,email_consent,whatsapp_consent,last_activity_at,lead_why)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now(),'form')
+      on conflict (company_id,email) do update set last_activity_at=now(), lead_due_at=now(), lead_why='form',
         first_name=case when contacts.first_name='' then excluded.first_name else contacts.first_name end,
         organisation=case when contacts.organisation='' then excluded.organisation else contacts.organisation end,
         phone=coalesce(contacts.phone,excluded.phone), fleet_size=coalesce(contacts.fleet_size,excluded.fleet_size),

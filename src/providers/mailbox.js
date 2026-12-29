@@ -22,21 +22,22 @@ export function readMail(raw) {
   return { text, auto: /auto-(replied|generated)/i.test(head(h, 'auto-submitted')) || !!head(h, 'x-autoreply') };
 }
 
-export async function handleMail(q, { from, subject, id, raw }) {
+export const isBounce = from => /^(mailer-daemon|postmaster|microsoftexchange[0-9a-f]+)@/i.test(from);
+export async function handleMail(q, { from, subject, id, raw, provider = 'imap', link = '' }) {
   const mail = readMail(raw);
-  if (/^(mailer-daemon|postmaster)@/i.test(from)) { // a bounce: find which of our people it was about
+  if (isBounce(from)) { // a bounce: find which of our people it was about
     const failed = raw.match(/^(?:Final-Recipient|Original-Recipient):.*?;\s*<?([^\s<>]+@[^\s<>]+)/im)?.[1].toLowerCase();
     if (!failed || !/^(?:Action:\s*failed|Status:\s*5)/im.test(raw)) return 'ignored';
-    const [m] = await q(`select m.provider_id, m.contact_id from messages m join contacts c on c.id=m.contact_id where c.email=$1 and m.provider='smtp' order by m.created_at desc limit 1`, [failed]);
+    const [m] = await q(`select m.provider, m.provider_id, m.contact_id from messages m join contacts c on c.id=m.contact_id where c.email=$1 and m.provider in ('smtp','microsoft') order by m.created_at desc limit 1`, [failed]);
     if (!m) return 'ignored';
-    await messageEvent(q, 'smtp', m.provider_id, 'bounced', 'Address does not exist or refused the email');
+    await messageEvent(q, m.provider, m.provider_id, 'bounced', 'Address does not exist or refused the email');
     await stopFor(q, m.contact_id, 'bounced');
     return 'bounce';
   }
   const [c] = await q('select * from contacts where email=$1', [from.toLowerCase()]);
   if (!c) return 'ignored'; // not one of our people: never stored
   if (mail.auto) return 'auto-reply';
-  return await reply(q, c, { channel: 'email', provider: 'imap', providerId: id, subject, body: mail.text }) ? 'reply' : 'seen';
+  return await reply(q, c, { channel: 'email', provider, providerId: id, link, subject, body: mail.text }) ? 'reply' : 'seen';
 }
 
 export async function checkMailbox(company) {
