@@ -1,0 +1,17 @@
+name: Desktop start
+on:
+  pull_request:
+    paths: ['start-*', 'desktop/**', 'package*.json', 'db/**', 'src/server.js', 'src/config.js', '.github/**']
+permissions:
+  contents: read
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: node .github/desktop-check.mjs
