@@ -22,14 +22,14 @@ const bearer = t => ({ authorization: `Bearer ${t}` });
 
 /* What each connection needs. The Settings page is drawn from this list. */
 export const KINDS = {
-  resend: { name: 'Resend', job: 'Email to customers and people who opted in', url: 'https://resend.com/api-keys',
-    fields: [['api_key', 'API key', 'secret'], ['webhook_secret', 'Webhook signing secret', 'secret', true], ['from', 'From address', 'text']] },
-  smtp: { name: 'Outreach mailbox', job: 'First emails to new prospects, from a real mailbox', url: 'https://support.google.com/a/answer/176600',
-    fields: [['host', 'Outgoing (SMTP) host', 'text'], ['port', 'SMTP port', 'text'], ['user', 'Mailbox address', 'text'], ['password', 'App password', 'secret'], ['imap_host', 'Incoming (IMAP) host, to catch replies', 'text', true]] },
   microsoft: { name: 'Microsoft 365 mailbox', job: 'Every new lead arrives here. Outreach goes out from it, and replies come back to the Inbox', url: 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade',
     fields: [['tenant', 'Directory (tenant) ID', 'text'], ['client_id', 'Application (client) ID', 'text'], ['client_secret', 'Client secret, only when the tool runs online', 'secret', true],
       ['mailbox', 'Shared mailbox address, if leads should not go to your own', 'text', true], ['leads_to', 'Send new leads to other addresses instead, with commas between them', 'text', true],
       ['leads', 'New leads', 'choice', true, { on: 'Email every new lead', off: 'Do not email new leads' }]] },
+  resend: { name: 'Resend', job: 'Email to customers and people who opted in', url: 'https://resend.com/api-keys',
+    fields: [['api_key', 'API key', 'secret'], ['webhook_secret', 'Webhook signing secret', 'secret', true], ['from', 'From address', 'text']] },
+  smtp: { name: 'Outreach mailbox', job: 'First emails to new prospects, from a real mailbox', url: 'https://support.google.com/a/answer/176600',
+    fields: [['host', 'Outgoing (SMTP) host', 'text'], ['port', 'SMTP port', 'text'], ['user', 'Mailbox address', 'text'], ['password', 'App password', 'secret'], ['imap_host', 'Incoming (IMAP) host, to catch replies', 'text', true]] },
   whatsapp: { name: 'WhatsApp Business', job: 'WhatsApp messages to people who agreed to them', url: 'https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform',
     fields: [['phone_number_id', 'Phone number ID', 'text'], ['token', 'Permanent access token', 'secret'], ['app_secret', 'App secret', 'secret', true], ['verify_token', 'Webhook verify token (choose any phrase)', 'secret', true]] },
   hubspot: { name: 'HubSpot', job: 'Bring contacts in, send new leads back', url: 'https://app.hubspot.com/private-apps',
