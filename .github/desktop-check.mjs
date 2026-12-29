@@ -1,5 +1,5 @@
 // Starts the desktop version the way a person does, signs in, closes it and opens it again.
-import { spawn, execSync } from 'node:child_process';
+import { spawn, execSync, execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -20,10 +20,25 @@ async function api(base, url, body, cookie = '') {
   if (!r.ok) throw new Error(`${url}: ${r.status} ${await r.text()}`);
   return { data: await r.json(), cookie: r.headers.get('set-cookie')?.split(';')[0] };
 }
+/** Every file the browser needs, byte for byte, then the sign-in page as a real browser draws it. */
+async function pages(base) {
+  const files = fs.readdirSync('public', { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => path.relative('public', path.join(f.parentPath, f.name)));
+  for (const f of files) {
+    const r = await fetch(`${base}/${f.split(path.sep).join('/')}`);
+    if (!r.ok || !Buffer.from(await r.arrayBuffer()).equals(fs.readFileSync(path.join('public', f)))) throw new Error(`${f} did not load: ${r.status}`);
+  }
+  const home = await (await fetch(base)).text();
+  if (!home.includes('/app.js')) throw new Error(`The first page is wrong: ${home.slice(0, 200)}`);
+  const chrome = { win32: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', linux: 'google-chrome' }[process.platform];
+  const dom = execFileSync(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--user-data-dir=${path.join(os.tmpdir(), 'desk-chrome')}`, '--virtual-time-budget=8000', '--dump-dom', base], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] });
+  if (!/type="password"/.test(dom)) throw new Error(`The sign-in page did not appear:\n${dom.slice(0, 1500)}`);
+  console.log(`${files.length} files load and the sign-in page appears.`);
+}
 let d = await start();
 await d.wait(/Your email: /, 240); d.p.stdin.write(`${email}\n`);
 await d.wait(/or more: /, 20); d.p.stdin.write(`${password}\n`);
 let base = (await d.wait(/running at (http\S+)/, 90))[1];
+await pages(base);
 let { cookie } = await api(base, '/api/login', { email, password });
 await api(base, '/api/c/rfleet/contacts', { first_name: 'Kept', email: 'kept@example.com', relationship: 'prospect' }, cookie);
 await d.stop();

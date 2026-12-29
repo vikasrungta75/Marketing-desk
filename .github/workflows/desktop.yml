@@ -1,7 +1,7 @@
 name: Desktop start
 on:
   pull_request:
-    paths: ['start-*', 'desktop/**', 'package*.json', 'db/**', 'src/server.js', 'src/config.js', '.github/**']
+    paths: ['start-*', 'desktop/**', 'package*.json', 'db/**', 'src/**', 'public/**', '.github/**']
 permissions:
   contents: read
 jobs:
@@ -14,4 +14,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: { path: 'my tools/marketing-desk' } # a space in the folder name, as many people have
       - run: node .github/desktop-check.mjs
+        working-directory: my tools/marketing-desk
