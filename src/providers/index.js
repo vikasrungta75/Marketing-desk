@@ -34,6 +34,8 @@ export const KINDS = {
     fields: [['api_key', 'Master API key', 'secret'], ['monthly_limit', 'Most credits to use in a month for this company. Empty means 200', 'text', true]] },
   hunter: { name: 'Hunter', job: 'Find companies, and the emails behind a web address', url: 'https://hunter.io/api-keys',
     fields: [['api_key', 'API key', 'secret'], ['monthly_limit', 'Most credits to use in a month for this company. Empty means 40', 'text', true]] },
+  easyleadz: { name: 'EasyLeadz', job: 'Mobile numbers from a LinkedIn link, best for India. Needs their API access; without it, use the file route in Find new people', url: 'http://help.easyleadz.com/en/articles/4536417-how-to-use-api-to-fetch-contacts-automatically',
+    fields: [['api_key', 'API key', 'secret'], ['endpoint', 'Request address EasyLeadz gave you, with {linkedin} where the profile link goes', 'text'], ['monthly_limit', 'Most numbers to buy in a month for this company. Empty means 100', 'text', true]] },
   buffer: { name: 'Buffer', job: 'Publish approved social posts', url: 'https://publish.buffer.com/settings/api',
     fields: [['token', 'API key', 'secret'], ['linkedin', 'LinkedIn channel ID', 'text', true], ['x', 'X channel ID', 'text', true], ['instagram', 'Instagram channel ID', 'text', true], ['facebook', 'Facebook channel ID', 'text', true], ['youtube', 'YouTube channel ID', 'text', true]] },
   claude: { name: 'Claude', job: 'Drafts emails, posts and call notes in your voice', url: 'https://platform.claude.com/settings/keys',
@@ -101,7 +103,7 @@ export async function publishBuffer(c, post) {
 
 /** "Check connection" button: a harmless read that proves the key works. */
 export const checks = {
-  apollo: c => finderChecks.apollo(c), hunter: c => finderChecks.hunter(c),
+  apollo: c => finderChecks.apollo(c), hunter: c => finderChecks.hunter(c), easyleadz: c => finderChecks.easyleadz(c),
   resend: c => call('Resend', `${config.urls.resend}/domains`, { method: 'GET', headers: bearer(c.api_key) }).then(r => {
     const d = c.from.split('@')[1], x = (r.data || []).find(x => d === x.name || d.endsWith(`.${x.name}`));
     if (x?.status !== 'verified') throw new Error(`The key works, but ${d} is not verified in Resend yet.`);

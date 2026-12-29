@@ -14,6 +14,7 @@ import * as engine from './engine.js';
 import { playbooks } from './seed/index.js';
 import { formPage, messagePage } from './pages.js';
 import { findRoutes } from './find.js';
+import { ASK_FIRST } from './world.js';
 
 class Oops extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
 const uuid = z.uuid();
@@ -213,7 +214,7 @@ async function upsert(q, d) {
   let [x] = d.hubspot_id ? await q('select id from contacts where hubspot_id=$1', [d.hubspot_id]) : [];
   if (!x && d.email) [x] = await q('select id from contacts where email=$1', [d.email]);
   if (!x && d.finder_id) [x] = await q('select id from contacts where finder_id=$1', [d.finder_id]);
-  if (!x && d.linkedin_url) [x] = await q(`select id, true by_link from contacts where linkedin_url<>'' and (email is null or $2::text is null) and ${LINK('linkedin_url')}=${LINK('$1::text')} limit 1`, [d.linkedin_url, d.email || null]);
+  if (!x && d.linkedin_url) [x] = await q(`select id, true by_link from contacts where linkedin_url<>'' and ${LINK('linkedin_url')}=${LINK('$1::text')} order by created_at limit 1`, [d.linkedin_url]);
   if (!x && !d.email && d.phone) [x] = await q('select id from contacts where phone=$1 limit 1', [d.phone]);
   const e = Object.entries(d).filter(([, v]) => v !== undefined && v !== null && v !== '');
   if (!x) { [x] = await q(`insert into contacts(${e.map(([k]) => `"${k}"`)}) values (${e.map((_, i) => `$${i + 1}`)}) returning id`, e.map(([, v]) => v)); return { id: x.id, added: true }; }
@@ -441,12 +442,13 @@ co.get('/results', async c => c.json(await c.get('q')(async q => {
 co.put('/spend', async c => { const d = await read(c, z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), source: text(80).min(1), amount_inr: z.number().min(0).max(1e9) })); await c.get('q')(q => q(`insert into spend(month,source,amount_inr) values ($1,$2,$3) on conflict (company_id,month,source) do update set amount_inr=excluded.amount_inr`, [`${d.month}-01`, d.source, d.amount_inr])); return c.json({ ok: true }); });
 
 /* ---------- settings ---------- */
-co.get('/settings', async c => { const { slug, name, stage, mode, brand, profile, settings } = c.get('company'); return c.json({ slug, name, stage, mode, brand, profile, settings, form_url: `${config.publicUrl}/f/${slug}` }); });
+co.get('/settings', async c => { const { slug, name, stage, mode, brand, profile, settings } = c.get('company'); return c.json({ slug, name, stage, mode, brand, profile, settings: { ask_first: ASK_FIRST, ...settings }, form_url: `${config.publicUrl}/f/${slug}` }); });
 const Settings = z.object({
   profile: z.object({ legal_name: text(), website: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]), demo_url: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]), tagline: text(300), about: text(3000), buyers: text(1000), voice: text(1000),
     products: z.array(z.object({ name: text(120), what: text(500) })).max(30), proof: z.array(text(500)).max(30) }),
   settings: z.object({ sender_name: text(80), reply_to: z.union([z.literal(''), email]), postal_address: text(300), whatsapp_language: z.string().regex(/^[a-z]{2}(_[A-Z]{2})?$/), mailbox_gap_minutes: z.number().int().min(0).max(120),
     window: z.object({ timezone: z.string().refine(t => { try { new Intl.DateTimeFormat('en', { timeZone: t }); return true; } catch { return false; } }, 'unknown time zone'), days: z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])).min(1), from: z.string().regex(/^\d\d:\d\d$/), to: z.string().regex(/^\d\d:\d\d$/) }),
+    ask_first: z.array(text(60).min(1)).max(100).optional(),
     caps: z.object({ smtp: z.number().int().min(1).max(500), resend: z.number().int().min(1).max(100000), whatsapp: z.number().int().min(1).max(100000) }) }),
   brand: z.object({ shell: z.string().regex(/^#[0-9a-fA-F]{6}$/), accent: z.string().regex(/^#[0-9a-fA-F]{6}$/), mark: z.string().regex(/^#[0-9a-fA-F]{6}$/), logo: z.string().regex(/^(|\/brand\/[\w-]+\.(png|svg|jpg))$/) }),
 }).partial();
@@ -479,6 +481,7 @@ co.put('/connections/:kind', admin, async c => {
     }
     if (conf.monthly_limit && !/^\d{1,6}$/.test(conf.monthly_limit)) throw new Oops('The monthly limit must be a whole number.');
     if (conf.from && !email.safeParse(conf.from).success) throw new Oops('From address must be an email address.');
+    if (conf.endpoint && !(/^https:\/\/([\w-]+\.)*easyleadz\.com\//i.test(conf.endpoint) && conf.endpoint.includes('{linkedin}') || conf.endpoint.startsWith(config.urls.easyleadz + '/'))) throw new Oops('The request address must start with https://, be on easyleadz.com and contain {linkedin}.');
     await q(`insert into integrations(kind,secrets,config) values ($1,$2,$3) on conflict (company_id,kind) do update set secrets=$2,config=$3,status='saved',last_error=null,cursor=case when integrations.config=$3 then integrations.cursor else '{}' end`, [kind, seal(secrets, id), conf]);
     return { ok: true };
   }));

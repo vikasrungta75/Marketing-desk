@@ -1,6 +1,7 @@
 import { inCompany, shared } from './db.js';
 import { open } from './crypto.js';
 import { audienceWhere } from './audience.js';
+import { askFirst, localWindow } from './world.js';
 import { buildEmail, fill } from './render.js';
 import { sendResend, sendSmtp, sendWhatsapp, hubspotUpsert, publishBuffer } from './providers/index.js';
 
@@ -19,10 +20,12 @@ export function windowOpen(s, now = new Date()) {
 }
 
 /** Which door a message goes through, or why it can't go at all. */
-export function route(step, contact, blocked) {
+export function route(step, contact, blocked, settings = {}) {
   if (step.channel === 'email') {
     if (!contact.email) return { skip: 'no email address' };
     if (blocked.email) return { skip: 'asked not to be emailed, or the address bounced' };
+    const ask = contact.email_consent === 'none' && askFirst(contact, settings);
+    if (ask) return { skip: `${ask} needs permission before a first email`, ask };
     return { provider: contact.email_consent === 'none' ? 'smtp' : 'resend' };
   }
   if (!contact.phone) return { skip: 'no phone number' };
@@ -49,7 +52,7 @@ export async function enrol(q, campaign) {
 /** Before starting: who would get what, and what is missing. */
 export async function readiness(q, company, campaign) {
   const steps = await q('select * from campaign_steps where campaign_id=$1 order by position', [campaign.id]);
-  const stops = [], notes = [], counts = { people: 0, resend: 0, smtp: 0, whatsapp: 0, skipped: 0 };
+  const stops = [], notes = [], counts = { people: 0, resend: 0, smtp: 0, whatsapp: 0, skipped: 0, ask: 0 };
   if (!steps.length) stops.push('Add at least one step.');
   for (const s of steps) {
     if (!s.body.trim()) stops.push(`Step ${s.position} has no message.`);
@@ -67,8 +70,8 @@ export async function readiness(q, company, campaign) {
       counts.people = people.length;
       if (!people.length) stops.push('Nobody matches this audience yet.');
       for (const ch of ['email', 'whatsapp']) if (steps.some(s => s.channel === ch)) for (const p of people) {
-        const r = route({ channel: ch }, p, { email: p.be, whatsapp: p.bw });
-        counts[r.provider || 'skipped']++;
+        const r = route({ channel: ch }, p, { email: p.be, whatsapp: p.bw }, company.settings);
+        counts[r.provider || (r.ask ? 'ask' : 'skipped')]++;
       }
     }
   }
@@ -81,6 +84,7 @@ export async function readiness(q, company, campaign) {
   }
   const cap = company.settings.caps.smtp;
   if (counts.smtp > cap) notes.push(`${counts.smtp} new prospects at ${cap} a day will take about ${Math.ceil(counts.smtp / cap)} working days for the first email.`);
+  if (counts.ask) notes.push(`${counts.ask} ${counts.ask === 1 ? 'person lives' : 'people live'} where a first email needs permission. They get the LinkedIn and call steps only. You can change the countries in Settings.`);
   if (counts.skipped) notes.push(`${counts.skipped} ${counts.skipped === 1 ? 'person' : 'people'} will be skipped on a channel: no address, no WhatsApp permission, or they opted out.`);
   return { ok: !stops.length, stops, notes, counts };
 }
@@ -93,12 +97,11 @@ export async function runCompany(company, { ignoreWindow = false, limit = 100 } 
 }
 
 async function runOne(company, ignoreWindow) {
-  const live = ignoreWindow || windowOpen(company.settings.window);
   // Step 1: in one transaction, decide and record what will happen. A crash after this can never send twice.
   const job = await inCompany(company.id, async q => {
     const [e] = await q(`select e.*, k.mode, k.name campaign_name from enrollments e join campaigns k on k.id=e.campaign_id
       where e.status='active' and e.next_at<=now() and k.status='running' and (k.mode='practice' or $1)
-      order by e.next_at limit 1 for update of e skip locked`, [live && company.mode === 'live']);
+      order by e.next_at limit 1 for update of e skip locked`, [company.mode === 'live']);
     if (!e) return null;
     const [contact] = await q('select * from contacts where id=$1 for update', [e.contact_id]);
     const steps = await q('select * from campaign_steps where campaign_id=$1 order by position', [e.campaign_id]);
@@ -107,6 +110,9 @@ async function runOne(company, ignoreWindow) {
     if (!step) { await end('finished'); return {}; }
     if (['replied', 'meeting', 'lost'].includes(contact.stage)) { await end('stopped', contact.stage); return {}; }
     const practice = e.mode === 'practice';
+    if (!practice && !ignoreWindow && !windowOpen(localWindow(contact, company.settings.window))) {
+      await q(`update enrollments set next_at=now()+interval '15 minutes' where id=$1`, [e.id]); return {}; // not working hours where they are
+    }
     const next = steps.find(s => s.position > step.position);
     const advance = () => next
       ? q(`update enrollments set next_position=$2, next_at=now()+make_interval(days=>$3::int) where id=$1`, [e.id, next.position, practice ? 0 : next.delay_days])
@@ -117,7 +123,7 @@ async function runOne(company, ignoreWindow) {
         `${step.channel === 'call' ? 'Call' : 'Message on LinkedIn'}: ${[contact.first_name, contact.last_name].join(' ').trim() || contact.organisation}`, fill(step.body, contact, company)]);
       await advance(); return {};
     }
-    const r = route(step, contact, await blockedFor(q, contact));
+    const r = route(step, contact, await blockedFor(q, contact), company.settings);
     if (r.skip) { await log(q, contact.id, 'skipped', `${e.campaign_name}, step ${step.position}: ${r.skip}`); await advance(); return {}; }
 
     const wait = async (why, minutes = 30) => { await q(`update enrollments set next_at=now()+make_interval(mins=>$2::int) where id=$1`, [e.id, minutes]); return { waiting: why }; };

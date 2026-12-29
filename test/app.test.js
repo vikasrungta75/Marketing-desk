@@ -247,7 +247,7 @@ test('finding people: searching is free, adding uses credits, and only confirmed
   assert.equal((await co('rfleet', '/find')).sources.apollo.used, 0);
 
   let s = await co('rfleet', '/find/people/save', 'POST', { ids: ['p1', 'p2', 'p3'], group: 'transporters' });
-  assert.deepEqual([s.added, s.no_email, s.nothing, s.playbook], [2, 1, 1, 'mandate']); assert.equal((await co('rfleet', '/find')).sources.apollo.used, 2);
+  assert.deepEqual([s.added, s.no_email, s.nothing, s.groups[0].playbook], [2, 1, 1, 'mandate']); assert.equal((await co('rfleet', '/find')).sources.apollo.used, 2);
   const [c] = (await co('rfleet', '/contacts?search=ashap1')).rows; assert.deepEqual([c.industry, c.relationship, c.email_consent, c.source], ['Logistics', 'prospect', 'none', 'Apollo']);
   const p2 = (await co('rfleet', '/contacts?search=Raop2')).rows[0]; assert.equal(p2.email, null); assert.match((await co('rfleet', `/contacts/${p2.id}`)).history.map(h => h.detail).join(), /could not confirm/);
   assert.equal((await co('ravity', '/contacts?search=Roadlines')).total, 0); assert.equal((await co('ravity', '/find')).sources.apollo.used, 0);
@@ -255,7 +255,7 @@ test('finding people: searching is free, adding uses credits, and only confirmed
   got.length = 0; s = await co('rfleet', '/find/people/save', 'POST', { ids: ['p1'], group: 'transporters' }); assert.deepEqual([s.already, got.length], [1, 0], 'nobody is paid for twice');
   await co('rfleet', '/contacts', 'POST', { linkedin_url: 'https://linkedin.com/in/asha-p4/', first_name: 'Asha' }); // the same person, typed in by hand
   s = await co('rfleet', '/find/people/save', 'POST', { ids: ['p4'], group: 'transporters' }); assert.deepEqual([s.added, s.already], [0, 1]); assert.equal((await co('rfleet', '/contacts?search=ashap4')).total, 1);
-  const k = await co('rfleet', '/campaigns', 'POST', { playbook: s.playbook, audience_id: s.audience_id }); assert.equal((await co('rfleet', `/campaigns/${k.id}`)).ready.counts.people, 3);
+  const k = await co('rfleet', '/campaigns', 'POST', { playbook: s.groups[0].playbook, audience_id: s.groups[0].audience_id }); assert.equal((await co('rfleet', `/campaigns/${k.id}`)).ready.counts.people, 3);
 });
 
 test('the monthly credit limit holds, also when several people press at once', async () => {

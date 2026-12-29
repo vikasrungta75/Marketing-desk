@@ -22,6 +22,7 @@ export const config = {
     hubspot: process.env.HUBSPOT_URL || 'https://api.hubapi.com',
     buffer: process.env.BUFFER_URL || 'https://api.buffer.com',
     apollo: process.env.APOLLO_URL || 'https://api.apollo.io',
+    easyleadz: process.env.EASYLEADZ_URL || 'https://easyleadz.com',
     hunter: process.env.HUNTER_URL || 'https://api.hunter.io',
   },
 };
