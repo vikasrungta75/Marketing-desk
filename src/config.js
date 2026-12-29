@@ -21,6 +21,8 @@ export const config = {
     whatsapp: process.env.WHATSAPP_URL || 'https://graph.facebook.com/v26.0',
     hubspot: process.env.HUBSPOT_URL || 'https://api.hubapi.com',
     buffer: process.env.BUFFER_URL || 'https://api.buffer.com',
+    apollo: process.env.APOLLO_URL || 'https://api.apollo.io',
+    hunter: process.env.HUNTER_URL || 'https://api.hunter.io',
   },
 };
 if (prod && (process.env.APP_SECRET || '').length < 32) throw new Error('APP_SECRET must be at least 32 characters.');

@@ -10,7 +10,7 @@ const me = await get('/api/me'); me.user.name = 'You'; me.user.email = 'you@exam
 (await get('/api/team')).forEach(u => { u.name = 'You'; u.email = 'you@example.com'; });
 for (const { slug } of me.companies) {
   const c = p => get(`/api/c/${slug}${p}`);
-  for (const p of ['/home', '/tasks', '/playbooks', '/templates', '/posts', '/settings', '/connections', ...[30, 90, 365].map(d => `/results?days=${d}`)]) await c(p);
+  for (const p of ['/home', '/tasks', '/playbooks', '/templates', '/posts', '/settings', '/connections', '/find', ...[30, 90, 365].map(d => `/results?days=${d}`)]) await c(p);
   const ids = new Set(), list = async q => (await c(`/contacts${q}`)).rows.forEach(x => ids.add(x.id));
   await list(''); await list('?page=1');
   for (const a of (await c('/audiences')).rows) await list(`?audience=${a.id}`);
