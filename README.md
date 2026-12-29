@@ -44,6 +44,21 @@ Never commit keys, passwords or contact lists here. The tool keeps them in its d
 5. Turn on live mode. The tool lists anything still missing.
 6. Start with one campaign and a small audience, and read the first ten messages.
 
+## Find new people
+
+Contacts, Find new people has a ready list of who each company should look for.
+
+| Search | Service | What it costs |
+| --- | --- | --- |
+| By role, industry, size and place | Apollo | Searching is free. 1 credit when you add a person. A phone number uses up to 9. |
+| By company | Hunter | Finding companies is free. 1 credit for each 10 people shown. |
+
+1. Settings, Connections: add an Apollo **master** API key, a Hunter key, or both. Set the most credits to use in a month.
+2. Pick a group, search, tick the people you want and press Add.
+3. Press "Draft a campaign for them". The draft uses the playbook written for that group.
+
+People added this way are prospects who have not agreed to anything. They are emailed only from the outreach mailbox, within its daily limit, and never on WhatsApp. An address the service could not confirm is kept as a note and is not mailed. Credits are real, also in practice mode. Phone numbers take a few minutes, and need no public address.
+
 Webhooks to paste into the other services:
 
 | Service | Address |
@@ -82,7 +97,8 @@ npm test          # needs TEST_DATABASE_URL, an empty scratch database
 | --- | --- |
 | `db/` | Database schema and separation rules |
 | `src/engine.js` | Audiences, sequences, limits and sending |
-| `src/providers/` | Resend, WhatsApp, HubSpot, Buffer, mailbox and Claude |
+| `src/providers/` | Resend, WhatsApp, HubSpot, Buffer, Apollo, Hunter, mailbox and Claude |
+| `src/find.js`, `src/seed/targets.js` | Finding new people, credit limits, and who to look for |
 | `src/seed/companies.js` | The defaults for each company: audiences, messages, campaigns, posts |
 | `public/` | The screens |
 

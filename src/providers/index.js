@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { config } from '../config.js';
+import { finderChecks } from './finder.js';
 
 /** sent=false means the provider definitely did not send, so trying again later is safe. */
 export class ProviderError extends Error {
-  constructor(message, { notSent = false, connection = false } = {}) { super(message); Object.assign(this, { notSent, connection }); }
+  constructor(message, { notSent = false, connection = false, status, data } = {}) { super(message); Object.assign(this, { notSent, connection, status, data }); }
 }
 export async function call(name, url, { method = 'POST', headers = {}, body } = {}) {
   let r;
@@ -14,8 +15,8 @@ export async function call(name, url, { method = 'POST', headers = {}, body } = 
   const text = await r.text();
   let data = {}; try { data = JSON.parse(text); } catch {}
   if (r.ok) return data;
-  const why = data.error?.message || data.message || text.slice(0, 200) || r.statusText;
-  throw new ProviderError(`${name}: ${why}`, { notSent: r.status < 500, connection: [401, 403, 429].includes(r.status) });
+  const why = data.error?.message || (typeof data.error === 'string' && data.error) || data.errors?.[0]?.details || data.message || text.slice(0, 200) || r.statusText;
+  throw new ProviderError(`${name}: ${why}`, { notSent: r.status < 500, connection: [401, 403, 429].includes(r.status), status: r.status, data });
 }
 const bearer = t => ({ authorization: `Bearer ${t}` });
 
@@ -29,6 +30,10 @@ export const KINDS = {
     fields: [['phone_number_id', 'Phone number ID', 'text'], ['token', 'Permanent access token', 'secret'], ['app_secret', 'App secret', 'secret', true], ['verify_token', 'Webhook verify token (choose any phrase)', 'secret', true]] },
   hubspot: { name: 'HubSpot', job: 'Bring contacts in, send new leads back', url: 'https://app.hubspot.com/private-apps',
     fields: [['token', 'Private app token', 'secret'], ['list_id', 'HubSpot list ID for this company only', 'text', true]] },
+  apollo: { name: 'Apollo', job: 'Find new people by role, industry and place', url: 'https://docs.apollo.io/docs/create-api-key',
+    fields: [['api_key', 'Master API key', 'secret'], ['monthly_limit', 'Most credits to use in a month for this company. Empty means 200', 'text', true]] },
+  hunter: { name: 'Hunter', job: 'Find companies, and the emails behind a web address', url: 'https://hunter.io/api-keys',
+    fields: [['api_key', 'API key', 'secret'], ['monthly_limit', 'Most credits to use in a month for this company. Empty means 40', 'text', true]] },
   buffer: { name: 'Buffer', job: 'Publish approved social posts', url: 'https://publish.buffer.com/settings/api',
     fields: [['token', 'API key', 'secret'], ['linkedin', 'LinkedIn channel ID', 'text', true], ['x', 'X channel ID', 'text', true], ['instagram', 'Instagram channel ID', 'text', true], ['facebook', 'Facebook channel ID', 'text', true], ['youtube', 'YouTube channel ID', 'text', true]] },
   claude: { name: 'Claude', job: 'Drafts emails, posts and call notes in your voice', url: 'https://platform.claude.com/settings/keys',
@@ -96,6 +101,7 @@ export async function publishBuffer(c, post) {
 
 /** "Check connection" button: a harmless read that proves the key works. */
 export const checks = {
+  apollo: c => finderChecks.apollo(c), hunter: c => finderChecks.hunter(c),
   resend: c => call('Resend', `${config.urls.resend}/domains`, { method: 'GET', headers: bearer(c.api_key) }).then(r => {
     const d = c.from.split('@')[1], x = (r.data || []).find(x => d === x.name || d.endsWith(`.${x.name}`));
     if (x?.status !== 'verified') throw new Error(`The key works, but ${d} is not verified in Resend yet.`);

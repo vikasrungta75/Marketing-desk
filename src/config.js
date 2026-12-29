@@ -21,6 +21,8 @@ export const config = {
     whatsapp: process.env.WHATSAPP_URL || 'https://graph.facebook.com/v26.0',
     hubspot: process.env.HUBSPOT_URL || 'https://api.hubapi.com',
     buffer: process.env.BUFFER_URL || 'https://api.buffer.com',
+    apollo: process.env.APOLLO_URL || 'https://api.apollo.io',
+    hunter: process.env.HUNTER_URL || 'https://api.hunter.io',
   },
 };
 // On a computer with no public address, opt-out links would not work, so live mode stays off.

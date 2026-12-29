@@ -5,6 +5,7 @@ import { seed } from './seed/index.js';
 import { app } from './app.js';
 import { allCompanies, runCompany, publishDue, tidy } from './engine.js';
 import { checkMailbox } from './providers/mailbox.js';
+import { finishPhones } from './find.js';
 
 await migrate();
 await seed();
@@ -19,7 +20,7 @@ async function tick() {
     for (const c of await allCompanies()) {
       try {
         if (c.mode === 'live' && turn % 4 === 0) await checkMailbox(c);
-        await tidy(c); await runCompany(c); await publishDue(c);
+        await tidy(c); await runCompany(c); await publishDue(c); await finishPhones(c);
       } catch (e) { console.error(`${c.slug}:`, e.message); }
     }
   } catch (e) { console.error('worker:', e.message); } finally { busy = false; turn++; }

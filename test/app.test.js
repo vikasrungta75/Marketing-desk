@@ -13,7 +13,7 @@ const stub = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d)
 await new Promise(r => stub.listen(0, r));
 const S = `http://localhost:${stub.address().port}`;
 const base = process.env.TEST_DATABASE_URL || 'postgres://mkt:x@localhost:5433/mkt_test';
-Object.assign(process.env, { DATABASE_URL: base, ADMIN_EMAIL: 'admin@example.com', ADMIN_PASSWORD: 'practice-desk-2026', PUBLIC_URL: 'http://desk.test', RESEND_URL: S, WHATSAPP_URL: S, HUBSPOT_URL: S, BUFFER_URL: S });
+Object.assign(process.env, { DATABASE_URL: base, ADMIN_EMAIL: 'admin@example.com', ADMIN_PASSWORD: 'practice-desk-2026', PUBLIC_URL: 'http://desk.test', RESEND_URL: S, WHATSAPP_URL: S, HUBSPOT_URL: S, BUFFER_URL: S, APOLLO_URL: S, HUNTER_URL: S });
 delete process.env.ANTHROPIC_API_KEY;
 { const c = new pg.Client(base); await c.connect(); await c.query('drop schema public cascade; create schema public'); await c.end(); }
 
@@ -53,7 +53,7 @@ test('one company can never see, change or link to another company', async () =>
   for (const [m, p] of [['GET', ''], ['PATCH', ''], ['DELETE', ''], ['POST', '/note']]) assert.equal((await api(`/api/c/rfleet/contacts/${id}${p}`, m, m === 'GET' ? undefined : { note: 'x' })).status, m === 'PATCH' ? 404 : 404);
   // Straight at the database, with no company filter in the query at all.
   const tables = (await shared(`select table_name t from information_schema.columns where column_name='company_id' and table_schema='public' and table_name<>'memberships'`)).map(r => r.t);
-  assert.equal(tables.length, 13);
+  assert.equal(tables.length, 14);
   for (const t of tables) for (const slug of ['ravity', 'rfleet']) {
     const rows = await inCompany(K[slug].id, q => q(`select distinct company_id from ${t}`));
     assert.ok(rows.every(r => r.company_id === K[slug].id), `${t} leaks`);
@@ -226,6 +226,73 @@ test('HubSpot: only the chosen list comes in, opt-outs are kept', async () => {
   const r = await co('ravity', '/hubspot/sync', 'POST'); assert.deepEqual([r.added, r.more], [2, false]); assert.match(got[0].url, /lists\/7\/memberships/);
   assert.equal((await co('ravity', '/hubspot/sync', 'POST')).updated, 2); reply = () => null;
   assert.equal((await co('ravity', '/audiences')).rows.find(a => a.key === 'quality').count, 1); assert.equal((await co('ravity', '/opt-outs'))[0].address, 'c@oem.example'); assert.equal((await co('rfleet', '/contacts?search=oem.example')).total, 0);
+});
+
+/* ---------- find new people: answers shaped like the examples in the Apollo and Hunter documentation ---------- */
+const apolloPerson = (id, x = {}) => ({ id, first_name: 'Asha', last_name: `Rao${id}`, title: 'Fleet Manager', email: `asha${id}@roadlines.example`, email_status: 'verified', linkedin_url: `http://www.linkedin.com/in/asha-${id}`, city: 'Pune', country: 'India', organization: { name: 'Roadlines', primary_domain: 'roadlines.example', industry: 'transportation/trucking/railroad' }, ...x });
+const apollo = people => x => { const u = new URL(x.url, S);
+  if (u.pathname.endsWith('/auth/health')) return [200, { healthy: true, is_logged_in: true }];
+  if (u.pathname.endsWith('/api_search')) return [200, { total_entries: 60, people: Object.keys(people).map(id => ({ id, first_name: 'Asha', last_name_obfuscated: 'R***o', title: 'Fleet Manager', has_email: true, has_direct_phone: 'Yes', organization: { name: 'Roadlines' } })) }];
+  if (u.pathname.endsWith('/people/match')) return [200, { person: people[u.searchParams.get('id')] ?? null }]; };
+
+test('finding people: searching is free, adding uses credits, and only confirmed emails can be mailed', async () => {
+  assert.match((await api('/api/c/rfleet/find/people', 'POST', { titles: ['Owner'] })).body.error, /Connect Apollo/);
+  await co('rfleet', '/connections/apollo', 'PUT', { api_key: 'apollo-secret', monthly_limit: '4' });
+  reply = apollo({ p1: apolloPerson('p1'), p2: apolloPerson('p2', { email_status: 'unavailable' }), p3: null, p4: apolloPerson('p4'), p5: apolloPerson('p5') });
+  assert.equal((await co('rfleet', '/connections/apollo/check', 'POST')).ok, true);
+  const g = await co('rfleet', '/find'), t = g.targets.find(t => t.key === 'transporters'); got.length = 0;
+  const r = await co('rfleet', '/find/people', 'POST', { titles: t.titles, industries: t.industries, locations: t.locations, sizes: t.sizes, domains: ['https://www.Roadlines.example/about'] });
+  assert.equal(r.total, 60); assert.equal(r.people[0].last_name, 'R***o');
+  const u = new URL(got[0].url, S); assert.equal(got[0].headers['x-api-key'], 'apollo-secret'); assert.deepEqual(u.searchParams.getAll('person_titles[]'), t.titles); assert.deepEqual(u.searchParams.getAll('q_organization_domains_list[]'), ['roadlines.example']); assert.deepEqual(u.searchParams.getAll('contact_email_status[]'), ['verified']);
+  assert.equal((await co('rfleet', '/find')).sources.apollo.used, 0);
+
+  let s = await co('rfleet', '/find/people/save', 'POST', { ids: ['p1', 'p2', 'p3'], group: 'transporters' });
+  assert.deepEqual([s.added, s.no_email, s.nothing, s.playbook], [2, 1, 1, 'mandate']); assert.equal((await co('rfleet', '/find')).sources.apollo.used, 2);
+  const [c] = (await co('rfleet', '/contacts?search=ashap1')).rows; assert.deepEqual([c.industry, c.relationship, c.email_consent, c.source], ['Logistics', 'prospect', 'none', 'Apollo']);
+  const p2 = (await co('rfleet', '/contacts?search=Raop2')).rows[0]; assert.equal(p2.email, null); assert.match((await co('rfleet', `/contacts/${p2.id}`)).history.map(h => h.detail).join(), /could not confirm/);
+  assert.equal((await co('ravity', '/contacts?search=Roadlines')).total, 0); assert.equal((await co('ravity', '/find')).sources.apollo.used, 0);
+
+  got.length = 0; s = await co('rfleet', '/find/people/save', 'POST', { ids: ['p1'], group: 'transporters' }); assert.deepEqual([s.already, got.length], [1, 0], 'nobody is paid for twice');
+  await co('rfleet', '/contacts', 'POST', { linkedin_url: 'https://linkedin.com/in/asha-p4/', first_name: 'Asha' }); // the same person, typed in by hand
+  s = await co('rfleet', '/find/people/save', 'POST', { ids: ['p4'], group: 'transporters' }); assert.deepEqual([s.added, s.already], [0, 1]); assert.equal((await co('rfleet', '/contacts?search=ashap4')).total, 1);
+  const k = await co('rfleet', '/campaigns', 'POST', { playbook: s.playbook, audience_id: s.audience_id }); assert.equal((await co('rfleet', `/campaigns/${k.id}`)).ready.counts.people, 3);
+});
+
+test('the monthly credit limit holds, also when several people press at once', async () => {
+  const many = Object.fromEntries(['q1', 'q2', 'q3', 'q4'].map(id => [id, apolloPerson(id)])); reply = apollo(many);
+  const all = await Promise.all(Object.keys(many).map(id => co('rfleet', '/find/people/save', 'POST', { ids: [id] })));
+  assert.equal(all.reduce((n, r) => n + r.added, 0), 1); assert.match(all.find(r => r.stopped).stopped, /limit of 4 Apollo credits/); assert.equal((await co('rfleet', '/find')).sources.apollo.used, 4);
+  await co('rfleet', '/connections/apollo', 'PUT', { monthly_limit: '100' });
+  reply = () => [429, { error: 'The maximum number of api calls allowed is 600 times per hour.' }]; const r = await co('rfleet', '/find/people/save', 'POST', { ids: ['z1'] }); assert.match(r.stopped, /600 times per hour/); assert.equal((await co('rfleet', '/find')).sources.apollo.used, 4);
+  reply = () => [403, { error: 'no', error_code: 'API_INACCESSIBLE' }]; assert.match((await api('/api/c/rfleet/find/people', 'POST', { titles: ['Owner'] })).body.error, /master API key/); reply = () => null;
+});
+
+test('phone numbers arrive later without a public address, and never count as WhatsApp permission', async () => {
+  const { finishPhones } = await import('../src/find.js'), [c] = (await co('rfleet', '/contacts?search=ashap1')).rows; let ready = false; got.length = 0;
+  reply = x => x.url.includes('/people/match') ? [200, { person: apolloPerson('p1'), request_id: 1, request_id_str: '-812345678901234567', phone_enrichment: { status: 'pending', request_id: 'no' } }]
+    : ready ? [200, { request_type: 'phone', webhook_result: { status: 'success', people: [{ id: 'p1', phone_numbers: [{ sanitized_number: '+912040000000', type_cd: 'work_hq' }, { sanitized_number: '+919812345678', type_cd: 'mobile', status_cd: 'valid_number' }] }] } }] : [404, { error_code: 'WEBHOOK_RESULT.NOT_FOUND.RESULT_PENDING', retry_after_seconds: 30 }];
+  assert.equal((await co('rfleet', `/contacts/${c.id}/find`, 'POST', { what: 'phone' })).waiting, true); assert.match(got[0].url, /poll_only=true/); assert.doesNotMatch(got[0].url, /webhook_url/);
+  await finishPhones(K.rfleet); let p = await co('rfleet', `/contacts/${c.id}`); assert.deepEqual([p.phone_waiting, p.contact.phone], [true, null]);
+  ready = true; await finishPhones(K.rfleet); await finishPhones(K.rfleet); p = await co('rfleet', `/contacts/${c.id}`); reply = () => null;
+  assert.equal(got.at(-1).url, '/api/v1/webhook_result/-812345678901234567'); assert.deepEqual([p.phone_waiting, p.contact.phone, p.contact.whatsapp_consent], [false, '+919812345678', false]);
+});
+
+test('Hunter: companies from a sentence, people from a web address, one missing email', async () => {
+  await co('ravity', '/connections/hunter', 'PUT', { api_key: 'h' }); got.length = 0;
+  reply = x => x.url.startsWith('/v2/discover') ? [200, { data: [{ domain: 'northwind.example', organization: 'Northwind Motors', emails_count: { personal: 23, generic: 5, total: 28 } }] }]
+    : x.url.startsWith('/v2/domain-search') ? [200, { data: { organization: 'Northwind Motors', emails: [{ value: 'Dev@northwind.example', first_name: 'Dev', last_name: 'Shah', position: 'Head of Quality', linkedin: null, phone_number: null, verification: { status: 'valid' } }, { value: 'x@northwind.example', first_name: 'X', last_name: 'Y', position: null, linkedin: null, phone_number: null, verification: { status: 'accept_all' } }] }, meta: { results: 23 } }]
+    : [200, { data: { email: 'mira@northwind.example', score: 97, verification: { status: 'valid' } } }];
+  assert.deepEqual(await co('ravity', '/find/companies', 'POST', { query: 'Car makers in India' }), [{ domain: 'northwind.example', name: 'Northwind Motors', people: 23 }]); assert.deepEqual(got[0].body, { query: 'Car makers in India' });
+  const r = await co('ravity', '/find/company', 'POST', { domain: 'https://www.northwind.example/en' }); assert.equal((await co('ravity', '/find')).sources.hunter.used, 1); assert.deepEqual(r.people.map(p => p.confirmed), [true, false]);
+  const s = await co('ravity', '/find/company/save', 'POST', { people: r.people, group: 'quality' }); assert.deepEqual([s.added, s.nothing], [1, 1]); assert.ok((await co('ravity', '/contacts?search=dev@northwind')).total);
+  const { id } = await co('ravity', '/contacts', 'POST', { first_name: 'Mira', last_name: 'Sen', organisation: 'Northwind Motors', linkedin_url: 'https://www.linkedin.com/in/mira' });
+  assert.match((await co('ravity', `/contacts/${id}/find`, 'POST', { what: 'email' })).message, /Found mira@/); assert.match(got.at(-1).url, /company=Northwind\+Motors/);
+  assert.equal((await api(`/api/c/rfleet/contacts/${id}/find`, 'POST', { what: 'email' })).status, 404); reply = () => null;
+});
+
+test('every group to look for has a real playbook, and its people land in its audience', async () => {
+  const { TARGETS } = await import('../src/seed/targets.js'), { playbooks } = await import('../src/seed/index.js');
+  for (const [slug, list] of Object.entries(TARGETS)) for (const t of list) { assert.ok(playbooks(slug).some(p => p.key === t.playbook), t.key); assert.ok(t.titles.length && t.sizes.every(s => /^\d+,\d+$/.test(s))); }
 });
 
 test('the lead form makes a contact, a task and starts the welcome campaign', async () => {

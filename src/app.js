@@ -13,6 +13,7 @@ import { write } from './providers/writer.js';
 import * as engine from './engine.js';
 import { playbooks } from './seed/index.js';
 import { formPage, messagePage } from './pages.js';
+import { findRoutes } from './find.js';
 
 class Oops extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
 const uuid = z.uuid();
@@ -201,27 +202,31 @@ co.post('/contacts/import', async c => {
       const r = Contact.pick({ email: true, phone: true, first_name: true, last_name: true, job_title: true, organisation: true, industry: true, fleet_size: true, city: true, country: true, linkedin_url: true })
         .safeParse(Object.fromEntries(Object.entries(raw).filter(([k, v]) => v !== '' && v != null && k)));
       if (!r.success || !(r.data.email || r.data.phone || r.data.linkedin_url)) { bad.push({ row: i + 2, why: r.success ? 'no email, phone or LinkedIn' : `${r.error.issues[0].path[0]}: ${r.error.issues[0].message}` }); continue; }
-      if (await upsert(q, { ...r.data, relationship: d.relationship, email_consent: d.email_consent, source: d.source })) added++; else updated++;
+      if ((await upsert(q, { ...r.data, relationship: d.relationship, email_consent: d.email_consent, source: d.source })).added) added++; else updated++;
     }
     return { added, updated, bad: bad.slice(0, 50), bad_total: bad.length };
   }));
 });
 /** Outside data fills gaps only. It never overwrites what the team typed, and never re-subscribes anyone. */
 async function upsert(q, d) {
+  const LINK = v => `lower(regexp_replace(${v}, '^https?://(www\\.|[a-z]{2}\\.)?|/+$', '', 'g'))`;
   let [x] = d.hubspot_id ? await q('select id from contacts where hubspot_id=$1', [d.hubspot_id]) : [];
   if (!x && d.email) [x] = await q('select id from contacts where email=$1', [d.email]);
+  if (!x && d.finder_id) [x] = await q('select id from contacts where finder_id=$1', [d.finder_id]);
+  if (!x && d.linkedin_url) [x] = await q(`select id, true by_link from contacts where linkedin_url<>'' and (email is null or $2::text is null) and ${LINK('linkedin_url')}=${LINK('$1::text')} limit 1`, [d.linkedin_url, d.email || null]);
   if (!x && !d.email && d.phone) [x] = await q('select id from contacts where phone=$1 limit 1', [d.phone]);
   const e = Object.entries(d).filter(([, v]) => v !== undefined && v !== null && v !== '');
-  if (!x) { await q(`insert into contacts(${e.map(([k]) => `"${k}"`)}) values (${e.map((_, i) => `$${i + 1}`)})`, e.map(([, v]) => v)); return true; }
-  const gaps = e.filter(([k]) => ['phone', 'first_name', 'last_name', 'job_title', 'organisation', 'industry', 'city', 'country', 'linkedin_url', 'fleet_size', 'hubspot_id'].includes(k));
-  if (gaps.length) await q(`update contacts set ${gaps.map(([k], i) => ['phone', 'fleet_size', 'hubspot_id'].includes(k) ? `"${k}"=coalesce("${k}",$${i + 2})` : `"${k}"=case when "${k}"='' then $${i + 2} else "${k}" end`)} where id=$1`, [x.id, ...gaps.map(([, v]) => v)]);
+  if (!x) { [x] = await q(`insert into contacts(${e.map(([k]) => `"${k}"`)}) values (${e.map((_, i) => `$${i + 1}`)}) returning id`, e.map(([, v]) => v)); return { id: x.id, added: true }; }
+  const gaps = e.filter(([k]) => ['phone', 'first_name', 'last_name', 'job_title', 'organisation', 'industry', 'city', 'country', 'linkedin_url', 'fleet_size', 'hubspot_id', 'finder_id', 'domain'].includes(k));
+  if (gaps.length) await q(`update contacts set ${gaps.map(([k], i) => ['phone', 'fleet_size', 'hubspot_id', 'finder_id'].includes(k) ? `"${k}"=coalesce("${k}",$${i + 2})` : `"${k}"=case when "${k}"='' then $${i + 2} else "${k}" end`)} where id=$1`, [x.id, ...gaps.map(([, v]) => v)]);
   if (d.relationship === 'customer') await q(`update contacts set relationship='customer', email_consent=case when email_consent='none' then 'customer' else email_consent end where id=$1`, [x.id]);
   else if (d.email_consent === 'opted_in') await q(`update contacts set email_consent='opted_in' where id=$1`, [x.id]);
-  return false;
+  if (x.by_link && d.email) await q('update contacts set email=$2 where id=$1 and email is null', [x.id, d.email]); // no contact has this email: looked up above
+  return { id: x.id, added: false };
 }
 co.get('/contacts/:id', async c => c.json(await c.get('q')(async q => {
   const id = idOf(c), contact = one(await q('select * from contacts where id=$1', [id]), 'That contact');
-  return { contact,
+  return { contact, phone_waiting: (await q(`select 1 from lookups where contact_id=$1 and status='waiting'`, [id])).length > 0,
     opted_out: (await q('select channel,reason from suppressions where address=any($1::text[])', [[contact.email, contact.phone].filter(Boolean)])),
     history: await q(`select * from (
       select m.created_at at, case when direction='in' then 'reply' else m.status end kind, m.channel, m.subject title, m.body detail, k.name campaign from messages m left join campaigns k on k.id=m.campaign_id where contact_id=$1
@@ -265,7 +270,7 @@ co.post('/hubspot/sync', async c => {
         const linkedin = z.url({ protocol: /^https?$/ }).safeParse(p.hs_linkedin_url);
         if (!e.success && !(ph.success && ph.data)) { skipped++; continue; }
         const customer = p.lifecyclestage === 'customer' || p.lifecyclestage === 'evangelist';
-        const isNew = await upsert(q, { hubspot_id: id, email: e.data, phone: ph.data, first_name: p.firstname, last_name: p.lastname, job_title: p.jobtitle, organisation: p.company, industry: p.industry, city: p.city, country: p.country,
+        const { added: isNew } = await upsert(q, { hubspot_id: id, email: e.data, phone: ph.data, first_name: p.firstname, last_name: p.lastname, job_title: p.jobtitle, organisation: p.company, industry: p.industry, city: p.city, country: p.country,
           linkedin_url: linkedin.data, relationship: customer ? 'customer' : 'prospect', email_consent: customer ? 'customer' : 'none', source: 'HubSpot' });
         isNew ? added++ : updated++;
         if (p.hs_email_optout === 'true') await engine.suppress(q, 'email', e.data, 'unsubscribed');
@@ -276,6 +281,8 @@ co.post('/hubspot/sync', async c => {
   } while (after && ++pages < 20);
   return c.json({ added, updated, skipped, more: !!after });
 });
+
+findRoutes(co, { read, Oops, upsert, phone, idOf, one, text });
 
 /* ---------- audiences ---------- */
 co.get('/audiences', async c => c.json(await c.get('q')(async q => {
@@ -299,10 +306,10 @@ const campaignList = (q, where = '', params = []) => q(`select k.*, a.name audie
 co.get('/playbooks', c => c.json(playbooks(c.get('company').slug)));
 co.get('/campaigns', async c => c.json(await c.get('q')(q => campaignList(q))));
 co.post('/campaigns', async c => {
-  const d = await read(c, z.object({ playbook: text(60).optional(), name: text(120).optional() }));
+  const d = await read(c, z.object({ playbook: text(60).optional(), name: text(120).optional(), audience_id: uuid.optional() }));
   const p = d.playbook && playbooks(c.get('company').slug).find(p => p.key === d.playbook);
   return c.json(await c.get('q')(async q => {
-    const [a] = p?.audience ? await q('select id from audiences where key=$1', [p.audience]) : [];
+    const [a] = d.audience_id ? [one(await q('select id from audiences where id=$1', [d.audience_id]), 'That audience')] : p?.audience ? await q('select id from audiences where key=$1', [p.audience]) : [];
     const [k] = await q('insert into campaigns(name,goal,playbook,audience_id,trigger,created_by) values ($1,$2,$3,$4,$5,$6) returning id', [d.name || p?.name || 'New campaign', p?.goal || '', p?.key || null, a?.id || null, p?.trigger || 'audience', c.get('user').id]);
     await saveSteps(q, k.id, p?.steps || [{ channel: 'email', delay_days: 0, subject: '', body: '' }]);
     return k;
@@ -470,6 +477,7 @@ co.put('/connections/:kind', admin, async c => {
       if (type === 'secret') { if (d[k]) secrets[k] = d[k]; if (!secrets[k] && !optional) throw new Oops(`${label} is needed.`); }
       else { conf[k] = d[k] || ''; if (!conf[k] && !optional) throw new Oops(`${label} is needed.`); }
     }
+    if (conf.monthly_limit && !/^\d{1,6}$/.test(conf.monthly_limit)) throw new Oops('The monthly limit must be a whole number.');
     if (conf.from && !email.safeParse(conf.from).success) throw new Oops('From address must be an email address.');
     await q(`insert into integrations(kind,secrets,config) values ($1,$2,$3) on conflict (company_id,kind) do update set secrets=$2,config=$3,status='saved',last_error=null,cursor=case when integrations.config=$3 then integrations.cursor else '{}' end`, [kind, seal(secrets, id), conf]);
     return { ok: true };
