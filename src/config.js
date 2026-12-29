@@ -24,6 +24,7 @@ export const config = {
     apollo: process.env.APOLLO_URL || 'https://api.apollo.io',
     microsoftLogin: process.env.MICROSOFT_LOGIN_URL || 'https://login.microsoftonline.com',
     graph: process.env.GRAPH_URL || 'https://graph.microsoft.com/v1.0',
+    easyleadz: process.env.EASYLEADZ_URL || 'https://easyleadz.com',
     hunter: process.env.HUNTER_URL || 'https://api.hunter.io',
   },
 };

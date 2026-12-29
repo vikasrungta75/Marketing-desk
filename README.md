@@ -77,6 +77,15 @@ Contacts, Find new people has a ready list of who each company should look for.
 | --- | --- | --- |
 | By role, industry, size and place | Apollo | Searching is free. 1 credit when you add a person. A phone number uses up to 9. |
 | By company | Hunter | Finding companies is free. 1 credit for each 10 people shown. |
+| LinkedIn | You search in LinkedIn or Sales Navigator and paste profile links | Apollo fills in the details for 1 credit each. Works without Apollo too, with the name and link only. |
+| Phone numbers | EasyLeadz | By file on any plan. The direct connection needs its larger yearly plan. |
+| Referrals | Your own customers | Free. |
+
+LinkedIn takes no new partners for its Sales Navigator API, so nothing here signs in to LinkedIn or reads its pages.
+
+The EasyLeadz connection needs the request address it gives you after approval, with `{linkedin}` where the profile link goes. Its exact form is not public, so press Check after you save it.
+
+The search covers the whole world unless you pick a region. Live messages go out in working hours on the reader's own clock. New prospects in countries that want permission before a first email are left out of email steps. The list of countries is in Settings, Sending. It is a careful starting point, not legal advice.
 
 1. Settings, Connections: add an Apollo **master** API key, a Hunter key, or both. Set the most credits to use in a month.
 2. Pick a group, search, tick the people you want and press Add.
